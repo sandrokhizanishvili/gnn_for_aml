@@ -15,6 +15,9 @@ lr: 0.001
 weight_decay: 0.00001
 pos_weight: 8.0
 self_loops: true        # GATv2 only
+reverse_mp: false       # a second convolution per layer over the outgoing edges, averaged with the first (Egressy et al. 2024)
+port_numbers: false     # two edge columns: each account's number among the other account's counterparties, by first transaction
+ego_ids: false          # one node column: 1 for the two accounts of every seed edge
 readout_layers: 2
 readout_width: 1.0
 lr_schedule: cosine     # cosine | constant

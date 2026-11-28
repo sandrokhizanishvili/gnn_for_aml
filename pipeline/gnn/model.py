@@ -19,8 +19,8 @@ CONV = {                                     # each operator's own settings in t
     'gps': {},
 }
 RECIPE_KEYS = ('hidden', 'num_layers', 'dropout', 'norm', 'residual', 'ffn', 'activation', 'conv', 'num_neighbors',
-               'batch_size', 'epochs', 'lr', 'weight_decay', 'pos_weight', 'self_loops', 'readout_layers',
-               'readout_width', 'lr_schedule', 'num_workers', 'mixed_precision', 'select_metric')
+               'batch_size', 'epochs', 'lr', 'weight_decay', 'pos_weight', 'self_loops', 'reverse_mp', 'port_numbers',
+               'ego_ids', 'readout_layers', 'readout_width', 'lr_schedule', 'num_workers', 'mixed_precision', 'select_metric')
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
 
@@ -76,12 +76,15 @@ def make_activation(name):
 
 class MPLayer(nn.Module):
     '''One message-passing step: h <- h + Dropout(Act(Norm(conv(h, edges)))) (residual identity); residual linear
-    = Dropout(Act(Norm(conv(h) + W_r h))); none = no skip. ffn adds h <- Norm(h + W2(Dropout(ReLU(W1 h)))).'''
+    = Dropout(Act(Norm(conv(h) + W_r h))); none = no skip. ffn adds h <- Norm(h + W2(Dropout(ReLU(W1 h)))).
+    reverse_mp: conv = the mean of conv_in (incoming edges) and conv_out (outgoing edges).'''
 
     def __init__(self, operator, hidden, mp_edge_dim, r, deg_hist=None, local='gin'):
         super().__init__()
         self.use_edges = mp_edge_dim > 0
-        self.conv_in = make_conv(operator, hidden, mp_edge_dim, deg_hist, r['self_loops'], local, r['conv'])
+        deg_in, deg_out = deg_hist or (None, None)
+        self.conv_in = make_conv(operator, hidden, mp_edge_dim, deg_in, r['self_loops'], local, r['conv'])
+        self.conv_out = make_conv(operator, hidden, mp_edge_dim, deg_out, r['self_loops'], local, r['conv']) if r['reverse_mp'] else None
         self.act = make_activation(r['activation'])
         self.dropout = nn.Dropout(r['dropout'])
         self.norm = make_norm(r['norm'], hidden)
@@ -94,8 +97,13 @@ class MPLayer(nn.Module):
         if self.residual == 'linear':
             self.residual_proj = nn.Linear(hidden, hidden)
 
-    def forward(self, h, edge_index, edge_attr):
-        out = self.conv_in(h, edge_index, edge_attr=edge_attr) if self.use_edges else self.conv_in(h, edge_index)
+    def run_conv(self, conv, h, edge_index, edge_attr):
+        return conv(h, edge_index, edge_attr=edge_attr) if self.use_edges else conv(h, edge_index)
+
+    def forward(self, h, edge_index, edge_attr, reverse_edge_index, reverse_edge_attr):
+        out = self.run_conv(self.conv_in, h, edge_index, edge_attr)
+        if self.conv_out is not None:
+            out = (out + self.run_conv(self.conv_out, h, reverse_edge_index, reverse_edge_attr)) / 2
         if self.residual == 'linear':
             out = out + self.residual_proj(h)
         out = self.dropout(self.act(self.norm(out)))
@@ -107,12 +115,14 @@ class MPLayer(nn.Module):
 
 class EdgeClassifier(nn.Module):
     '''node_proj Linear(node_dim -> hidden) + Act -> num_layers MPLayers -> readout on the seed edge:
-    concat [h_src || h_dst || e_seed] -> (readout_layers - 1) x (Linear -> Act -> Dropout) -> Linear 1 (logit).'''
+    concat [h_src || h_dst || e_seed] -> (readout_layers - 1) x (Linear -> Act -> Dropout) -> Linear 1 (logit).
+    ego_ids: one more node column, 1 for the two accounts of every seed edge.'''
 
     def __init__(self, operator, node_dim, mp_edge_dim, readout_edge_dim, r, deg_hist=None, local='gin'):
         super().__init__()
         hidden = r['hidden']
-        self.node_proj = nn.Linear(node_dim, hidden)
+        self.ego_ids = r['ego_ids']
+        self.node_proj = nn.Linear(node_dim + int(self.ego_ids), hidden)
         self.act = make_activation(r['activation'])
         self.layers = nn.ModuleList([MPLayer(operator, hidden, mp_edge_dim, r, deg_hist, local)
                                      for _ in range(r['num_layers'])])
@@ -124,11 +134,15 @@ class EdgeClassifier(nn.Module):
         self.classifier = nn.Sequential(*readout, nn.Linear(in_dim, 1))
         self.mixed_precision = r['mixed_precision']
 
-    def forward(self, x, edge_index, edge_attr, seed_index, seed_edge_feats):
+    def forward(self, x, edge_index, edge_attr, seed_index, seed_edge_feats, reverse_edge_index=None, reverse_edge_attr=None):
+        if self.ego_ids:
+            ego = torch.zeros(len(x), 1, device=x.device)
+            ego[seed_index.flatten()] = 1
+            x = torch.cat([x, ego], dim=1)
         with torch.autocast(x.device.type, dtype=torch.float16, enabled=self.mixed_precision):
             h = self.act(self.node_proj(x))
             for layer in self.layers:
-                h = layer(h, edge_index, edge_attr)
+                h = layer(h, edge_index, edge_attr, reverse_edge_index, reverse_edge_attr)
             z = torch.cat([h[seed_index[0]], h[seed_index[1]], seed_edge_feats], dim=1)
             return self.classifier(z).squeeze(-1).float()
 

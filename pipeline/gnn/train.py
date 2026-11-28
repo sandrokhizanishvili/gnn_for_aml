@@ -10,12 +10,14 @@ import psutil
 import torch
 import torch.nn as nn
 from sklearn.metrics import average_precision_score
-from torch_geometric.data import Data
+from torch_geometric.data import Data, HeteroData
 from torch_geometric.loader import LinkNeighborLoader
 
 from pipeline.data import SPLITS, set_seed
 from pipeline.gnn.model import device
 from pipeline.metrics import compute_metrics, epoch_row, weighted_bce
+
+FORWARD, REVERSE = ('node', 'to', 'node'), ('node', 'rev_to', 'node')   # the two edge types of reverse_mp
 
 
 # ---------------------------------------------------------------- loaders and prediction
@@ -27,8 +29,17 @@ def make_loader(graph, shuffle, mp_idx, readout_idx, r):
                     num_nodes=graph.num_nodes, edge_attr=graph.edge_attr[:, mp_idx].to(device) if len(mp_idx) > 0 else None)
     seed_mask = graph.eval_mask
     seed_feats = graph.edge_attr[seed_mask][:, readout_idx].to(device)
+    seed_index = graph.edge_index[:, seed_mask]
+    if r['reverse_mp']:   # every edge also flipped, as a second edge type: num_neighbors are drawn per direction
+        both = HeteroData()
+        both['node'].x = mp_graph.x
+        for edge_type, edge_index in ((FORWARD, graph.edge_index), (REVERSE, graph.edge_index.flip(0))):
+            both[edge_type].edge_index = edge_index
+            if mp_graph.edge_attr is not None:
+                both[edge_type].edge_attr = mp_graph.edge_attr
+        mp_graph, seed_index = both, (FORWARD, seed_index)
     kwargs = dict(num_neighbors=r['num_neighbors'], batch_size=r['batch_size'], shuffle=shuffle,
-                  edge_label_index=graph.edge_index[:, seed_mask], edge_label=graph.y[seed_mask].float())
+                  edge_label_index=seed_index, edge_label=graph.y[seed_mask].float())
     if r['num_workers'] > 0:
         kwargs.update(num_workers=int(r['num_workers']), persistent_workers=False)
     return LinkNeighborLoader(mp_graph, **kwargs), seed_feats
@@ -39,10 +50,21 @@ def make_loaders(graphs, mp_idx, readout_idx, r, splits=SPLITS):
     return {split: make_loader(graphs[split], split == 'train', mp_idx, readout_idx, r) for split in splits}
 
 
+def seed_edges(batch):
+    '''Where a batch holds its seed edges: in itself, or in its forward edge type under reverse_mp.'''
+    return batch[FORWARD] if isinstance(batch, HeteroData) else batch
+
+
 def forward_batch(model, batch, seed_feats):
     batch = batch.to(device)
-    feats = seed_feats[batch.input_id.cpu()].to(device)
-    return model(batch.x, batch.edge_index, batch.edge_attr, batch.edge_label_index, feats), batch.edge_label
+    edges = seed_edges(batch)
+    feats = seed_feats[edges.input_id.cpu()].to(device)
+    if isinstance(batch, HeteroData):
+        logits = model(batch['node'].x, edges.edge_index, edges.get('edge_attr'), edges.edge_label_index, feats,
+                       batch[REVERSE].edge_index, batch[REVERSE].get('edge_attr'))
+    else:
+        logits = model(batch.x, batch.edge_index, batch.edge_attr, batch.edge_label_index, feats)
+    return logits, edges.edge_label
 
 
 @torch.no_grad()
@@ -55,7 +77,7 @@ def predict(model, loader, seed_feats):
         logits, y = forward_batch(model, batch, seed_feats)
         probs.append(torch.sigmoid(logits).cpu().numpy())
         labels.append(y.cpu().numpy())
-        positions.append(batch.input_id.cpu().numpy())
+        positions.append(seed_edges(batch).input_id.cpu().numpy())
     return np.concatenate(labels).astype(int), np.concatenate(probs), np.concatenate(positions)
 
 

@@ -20,9 +20,13 @@ MODE_DIR = {'train': 'train', 'tune': 'tuning', 'final': 'final'}
 
 # ---------------------------------------------------------------- names and folders
 
-def run_name(model, feature_config, node_encoding='none', gfp_sheet='default'):
-    '''<model>_mp-<mp>_readout-<readout>_dir-in[_enc-<encoding>][_gfp-<sheet>] (the thesis naming).'''
-    name = f"{model}_mp-{feature_config['mp']}_readout-{feature_config['readout']}_dir-in"
+def run_name(model, feature_config, hp, node_encoding='none', gfp_sheet='default'):
+    '''<model>_mp-<mp>_readout-<readout>_dir-<in | both>[_ports][_ego][_enc-<encoding>][_gfp-<sheet>]; both = reverse_mp.'''
+    name = f"{model}_mp-{feature_config['mp']}_readout-{feature_config['readout']}_dir-{'both' if hp['reverse_mp'] else 'in'}"
+    if hp['port_numbers']:
+        name += '_ports'
+    if hp['ego_ids']:
+        name += '_ego'
     if node_encoding != 'none':
         name += f'_enc-{node_encoding}'
     if gfp_sheet != 'default':
@@ -58,8 +62,10 @@ def save_config(cfg, out_dir):
 
 def result_row(name, cfg, best_epoch, threshold, n_params, n_invariant, metrics):
     '''The flat row of results.json and the batch summaries: the knobs, the run fields, <split>_<metric>.'''
+    hp = cfg['hyperparameters']
     row = {'run': name, 'operator': cfg['model']['name'], 'mp': cfg['feature_config']['mp'],
-           'readout': cfg['feature_config']['readout'], 'mp_direction': 'in', 'temporal_sampling': False,
+           'readout': cfg['feature_config']['readout'], 'mp_direction': 'both' if hp.get('reverse_mp') else 'in',
+           'port_numbers': bool(hp.get('port_numbers')), 'ego_ids': bool(hp.get('ego_ids')), 'temporal_sampling': False,
            'node_enc': cfg['node_encoding'], 'gfp_variant': cfg['gfp_sheet'], 'seed': cfg['seed'],
            'best_epoch': best_epoch, 'threshold': threshold, 'params': n_params, 'invariant_params': n_invariant}
     row.update({f'{split}_{m}': v for split in SPLITS for m, v in metrics[split].items()})

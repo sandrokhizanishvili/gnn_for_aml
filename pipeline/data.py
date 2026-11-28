@@ -4,6 +4,7 @@ import json
 import random
 
 import numpy as np
+import pandas as pd
 import torch
 from torch_geometric.data import Data
 from torch_geometric.utils import degree
@@ -78,9 +79,36 @@ def make_trainval_graph(graphs):
                 eval_mask=torch.ones(n_all, dtype=torch.bool), num_nodes=val.num_nodes)
 
 
-def in_degree_histogram(graph):
-    '''In-degree histogram of the graph trained on (PNA calibrates its scalers with it).'''
-    return torch.bincount(degree(graph.edge_index[1], num_nodes=graph.num_nodes, dtype=torch.long))
+def port_numbers(node, neighbour):
+    '''Per edge, the rank (from 0) of `neighbour` among the distinct neighbours of `node`, by first transaction;
+    parallel edges share a number. The edges must be sorted by time.'''
+    pairs = pd.DataFrame({'node': node, 'neighbour': neighbour})
+    first = pairs.drop_duplicates()
+    first = first.assign(port=first.groupby('node').cumcount())
+    return pairs.merge(first, how='left', on=['node', 'neighbour'])['port'].to_numpy()
+
+
+def add_port_numbers(graphs, col_sets):
+    '''edge_attr <- [edge_attr || in-port || out-port] per snapshot (Egressy et al. 2024), standardised on the train
+    snapshot. The two columns join every column set: message passing and readout.'''
+    ports = {}
+    for split, graph in graphs.items():
+        assert bool((graph.edge_time.diff() >= 0).all()), f'{split}: port numbers need the edges sorted by time'
+        src, dst = graph.edge_index.numpy()
+        ports[split] = torch.tensor(np.stack([port_numbers(dst, src), port_numbers(src, dst)], axis=1), dtype=torch.float32)
+    mean, std = ports['train'].mean(0), ports['train'].std(0)
+    first_col = graphs['train'].edge_attr.shape[1]
+    for split, graph in graphs.items():
+        graph.edge_attr = torch.cat([graph.edge_attr, (ports[split] - mean) / std], dim=1)
+        print(f'{split:<5} largest in-port / out-port: {ports[split].max(0).values.int().tolist()}')
+    for name, cols in col_sets.items():
+        col_sets[name] = cols + [first_col, first_col + 1]
+
+
+def degree_histograms(graph):
+    '''[in-degree, out-degree] histograms of the graph trained on: PNA calibrates conv_in and conv_out with them.'''
+    dst, src = graph.edge_index[1], graph.edge_index[0]
+    return [torch.bincount(degree(nodes, num_nodes=graph.num_nodes, dtype=torch.long)) for nodes in (dst, src)]
 
 
 def load_matrix(graphs):

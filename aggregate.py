@@ -23,7 +23,7 @@ CONF = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'conf')
 def search_pair(cfg, model, feature_config):
     '''Progress, checks and summaries of the study of one (model, feature_config).'''
     hp = cfg['hyperparameters']
-    rdir = run_root(cfg['paths']['outputs'], 'tune', model, run_name(model, feature_config))
+    rdir = run_root(cfg['paths']['outputs'], 'tune', model, run_name(model, feature_config, hp))
     if not os.path.exists(f'{rdir}/study.log'):
         print(f"{model} {feature_config['mp']}/{feature_config['readout']}: search not started")
         return
@@ -42,12 +42,13 @@ def search_pair(cfg, model, feature_config):
 
 def final_pair(cfg, model, feature_config):
     '''Checks and the mean +- std summary of the final-retrain seeds of one pair finished so far.'''
-    final_seeds, outputs = cfg['hyperparameters']['search']['final_seeds'], cfg['paths']['outputs']
-    recipe_path = f"{run_root(outputs, 'tune', model, run_name(model, feature_config))}/recipe.json"
+    hp, outputs = cfg['hyperparameters'], cfg['paths']['outputs']
+    final_seeds, name = hp['search']['final_seeds'], run_name(model, feature_config, hp)
+    recipe_path = f"{run_root(outputs, 'tune', model, name)}/recipe.json"
     if not os.path.exists(recipe_path):
         return
     frozen = json.load(open(recipe_path))
-    pair_dir = run_root(outputs, 'final', model, run_name(model, feature_config))
+    pair_dir = run_root(outputs, 'final', model, name)
     rows = []
     for seed in final_seeds:
         if os.path.exists(f'{pair_dir}/seed-{seed}/results.json'):

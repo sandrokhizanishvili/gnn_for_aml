@@ -39,7 +39,7 @@ def build(cfg, fit_graph, node_dim, mp_idx, readout_idx, r):
     '''Seeded model build on the graph trained on; prints the parameter fingerprint.'''
     data.set_seed(cfg['seed'])
     operator, local = cfg['model']['name'], cfg['model'].get('local', 'gin')
-    deg_hist = data.in_degree_histogram(fit_graph) if 'pna' in (operator, local) else None
+    deg_hist = data.degree_histograms(fit_graph) if 'pna' in (operator, local) else None
     model = gnn_model.build_model(operator, node_dim, len(mp_idx), len(readout_idx), r, deg_hist, local)
     n_params, n_invariant = gnn_model.count_params(model), gnn_model.invariant_params(model)
     print(f'MP edge features: {len(mp_idx)} | readout edge features: {len(readout_idx)} | node features: {node_dim}')
@@ -215,15 +215,15 @@ def check(cfg):
     searched = {'gin': dict(train_eps=False, mlp_width=2), 'pna': dict(degree_scalers=False, towers=4, divide_input=True),
                 'gat': dict(heads=8, share_weights=True, attention_dropout=0.5),
                 'transformer': dict(heads=8, beta=True, attention_dropout=0.5), 'gps': {}}
-    for op in gnn_model.OPERATORS:
-        for conv, activation in (({}, 'relu'), (searched[op], 'prelu')):   # the fixed settings, then searched ones
-            model = gnn_model.build_model(op, 6, 81, 81, dict(r, conv=conv, activation=activation),
-                                          data.in_degree_histogram(graph) if op == 'pna' else None)
-            loader, feats = gnn_train.make_loader(graph, True, cols, cols, r)
+    for op in gnn_model.OPERATORS:   # the fixed settings, searched ones, reverse message passing with ego IDs
+        for changed, activation in (({}, 'relu'), ({'conv': searched[op]}, 'prelu'), ({'reverse_mp': True, 'ego_ids': True}, 'relu')):
+            recipe = dict(r, activation=activation, **changed)
+            model = gnn_model.build_model(op, 6, 81, 81, recipe, data.degree_histograms(graph) if op == 'pna' else None)
+            loader, feats = gnn_train.make_loader(graph, True, cols, cols, recipe)
             logits, y = gnn_train.forward_batch(model, next(iter(loader)), feats)
             loss = torch.nn.functional.binary_cross_entropy_with_logits(logits, y)
             loss.backward()
-            print(f'  {op:<11} {activation:<5} {conv or "fixed settings"} | params {gnn_model.count_params(model):>8,} | loss {loss.item():.4f}')
+            print(f'  {op:<11} {activation:<5} {changed or "fixed settings"} | params {gnn_model.count_params(model):>8,} | loss {loss.item():.4f}')
     print('OK')
 
 
@@ -240,7 +240,7 @@ def main(cfg):
         assert cfg['node_encoding'] == 'none', 'the tabular models use the 6 entity one-hots only'
         name = f"{model['name']}_readout-full"
     else:
-        name = results.run_name(model['name'], cfg['feature_config'], cfg['node_encoding'], cfg['gfp_sheet'])
+        name = results.run_name(model['name'], cfg['feature_config'], hp, cfg['node_encoding'], cfg['gfp_sheet'])
         if model.get('local', 'gin') != 'gin':
             name += f"_local-{model['local']}"
     out_dir = results.run_dir(cfg, name)
@@ -255,6 +255,8 @@ def main(cfg):
     graphs, col_sets, node_dim = data.load_graphs(cfg['paths']['data'], cfg['gfp_sheet'], splits)
     if model['kind'] == 'gnn':
         node_dim = data.set_node_encoding(graphs, cfg['node_encoding'], cfg['paths']['data'])
+        if hp['port_numbers']:
+            data.add_port_numbers(graphs, col_sets)
 
     if mode == 'train':
         return train_gnn(cfg, name, out_dir, graphs, col_sets, node_dim, recipe_of(hp))

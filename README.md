@@ -16,6 +16,7 @@ bank transactions?
 | Feature configuration (`feature_config`) | `c1`..`c7`: which edge columns enter message passing and the final classifier (table below) |
 | Node encoding (`node_encoding`) | `none` or `rwpe16` (random-walk positional encoding) |
 | GFP sheet (`gfp_sheet`) | `default` or `tuned` settings of IBM's Graph Feature Preprocessor (GFP) |
+| Reverse message passing, port numbers, ego IDs | the three adaptations of Egressy et al. (AAAI 2024); each off by default |
 | Hyperparameters | one fixed architecture, then a search with one strategy for every model |
 | Baselines without a graph | LightGBM and an MLP on the same 93 inputs |
 
@@ -106,6 +107,10 @@ notebooks/
   gnn_parameter_matched_transformer_runs.ipynb  the same for the Transformer, hidden 236
   gnn_node_encoding_runs.ipynb           Kaggle GPU runs: the node-encoding study (rwpe16)
   gnn_tuned_gfp_runs.ipynb               Kaggle GPU runs: the tuned-GFP study
+  gnn_reverse_ports_ego_gin_runs.ipynb          Kaggle GPU runs: GIN on c2 with reverse message passing, port numbers, ego IDs (alone and together)
+  gnn_reverse_ports_ego_pna_runs.ipynb          the same for PNA
+  gnn_reverse_ports_ego_gat_runs.ipynb          the same for GATv2
+  gnn_reverse_ports_ego_transformer_runs.ipynb  the same for the Transformer
   mlp_runs.ipynb                         Kaggle GPU: the MLP search, then its final
   EDA.ipynb                              the transaction graph: size, self-loops, degrees (runs on a laptop)
   thesis_figures.mplstyle                the matplotlib style of every thesis figure
@@ -154,6 +159,7 @@ Data:
 | Same grid, five seeds | add `seed=42,43,44,45,46` | `outputs/train/<model>/<run>/seed-<s>/` |
 | Node-encoding study (8 runs) | `python run.py -m model=gin,pna,gat,transformer feature_config=c4,c5 node_encoding=rwpe16` | `outputs/train/<model>/*_enc-rwpe16/` |
 | Tuned-GFP study (8 runs) | `python run.py -m model=gin,pna,gat,transformer feature_config=c4,c5 gfp_sheet=tuned` | `outputs/train/<model>/*_gfp-tuned/` |
+| Reverse message passing, port numbers, ego IDs: each alone and added one after another (24 runs; on Kaggle: the four `notebooks/gnn_reverse_ports_ego_<operator>_runs.ipynb`) | `python run.py -m model=gin,pna,gat,transformer feature_config=c2 paths.outputs=outputs/reverse_ports_ego hyperparameters.num_workers=4 hyperparameters.mixed_precision=true`, then the same with `hyperparameters.port_numbers=true`, with `hyperparameters.ego_ids=true`, with `hyperparameters.reverse_mp=true`, with reverse and ports, with all three | `outputs/reverse_ports_ego/train/<model>/` |
 | GNN search (8 studies, 4 workers each = 32 jobs) | `python run.py -m tuning=gnn/search machine=leonardo` | `outputs/tuning/<model>/<run>/` |
 | One GNN study, one worker | `python run.py tuning=gnn/search model=gin feature_config=c2` | same |
 | Progress, checks and summaries of the GNN search | `python aggregate.py machine=leonardo` | `trials.csv`, `tuning_curves.png` |
@@ -177,6 +183,10 @@ The three `gnn_parameter_matched_<operator>_runs.ipynb` repeat the fixed-archite
 (`hyperparameters.hidden=304` for GIN and GATv2, `236` for the Transformer), so that each operator has PNA's parameter
 count within 4.1%. Their runs keep the fixed-architecture run names: download their `results_small.zip`, whose run
 folders end in `_h-<hidden>`.
+The four `gnn_reverse_ports_ego_<operator>_runs.ipynb` each run one operator on c2 six times: the fixed architecture, each adaptation alone, then
+reverse message passing with port numbers, then all three. All six use 4 sampling processes
+and mixed precision and are written to `outputs/reverse_ports_ego/`, apart from the fixed-architecture runs. A
+notebook also records the GPU memory in use.
 
 **Cineca (Leonardo Booster).** Activate the environment, then run the commands of "Experiments" with
 `machine=leonardo`. Each job gets one GPU for up to 24 h; a job cut by the limit is requeued and continues.
@@ -208,7 +218,8 @@ tar -czf results_predictions.tar.gz $(find outputs/final -name predictions.csv)
 | `outputs/final/<model>/<run>/` | `batch_summary_final.csv`, `seed_summary_final.csv` |
 | `outputs/logs/<timestamp>/` | overrides of one launch; on Cineca also the job logs |
 
-- `<run>` = `<model>_mp-<mp>_readout-<readout>_dir-in`, plus `_enc-rwpe16` or `_gfp-tuned` when used.
+- `<run>` = `<model>_mp-<mp>_readout-<readout>_dir-in`, plus `_enc-rwpe16` or `_gfp-tuned` when used. With reverse
+  message passing `_dir-in` becomes `_dir-both`; port numbers add `_ports`, ego IDs `_ego`.
   LightGBM and MLP: `lightgbm_readout-full`, `mlp_readout-full`.
 - `results.json` holds seven metrics on train, validation and test: F1, precision, recall, PR-AUC, ROC-AUC, and
   precision and recall in the top 5 %. It also stores the threshold, the best epoch and the hyperparameters.
@@ -235,6 +246,18 @@ tar -czf results_predictions.tar.gz $(find outputs/final -name predictions.csv)
 | Neighbours sampled, batch size | [100, 100], 8,192 edges |
 | Training | Adam, learning rate 1e-3 with cosine decay, 20 epochs, positive-class weight 8 |
 | Parameters shared by all configs of one operator | GIN 67,587 · GATv2 67,585 · PNA 427,265 · Transformer 133,121 |
+
+**Reverse message passing, port numbers, ego IDs** (Egressy et al., AAAI 2024; three switches in `fixed.yaml`, off by default)
+
+| Switch | What it adds |
+|---|---|
+| `hyperparameters.reverse_mp` | A second convolution per layer over the outgoing edges, with its own weights. The outputs of the two convolutions are averaged in every layer. The sampler draws up to 100 incoming and 100 outgoing edges per node and hop. |
+| `hyperparameters.port_numbers` | Two edge columns. Each account numbers its counterparties 0, 1, 2, … in the order of their first transaction; an edge carries the sender's number at the receiver and the receiver's number at the sender. Computed per snapshot, standardised on the train snapshot, used in message passing and at the readout. |
+| `hyperparameters.ego_ids` | One node column: 1 for the two accounts of every seed edge of the batch, 0 for the other sampled accounts. |
+
+- Each piece follows the authors' code (github.com/IBM/Multi-GNN); everything around the convolution stays the fixed
+  architecture.
+- Reverse message passing doubles the convolution weights, so the shared parameter counts above do not apply to it.
 
 **Search, the same for every model** (`conf/hyperparameters/search.yaml`, `pipeline/tune.py`)
 
