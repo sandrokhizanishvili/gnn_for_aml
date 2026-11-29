@@ -305,5 +305,6 @@ tar -czf results_predictions.tar.gz $(find outputs/final -name predictions.csv)
 
 ## Documents
 
+- `RESULTS.md` — the test scores of every finished experiment, in percent.
 - `CLAUDE.md` — the rules of this repository (naming, configuration, protocol, verification).
 - `LICENSE` — MIT.
