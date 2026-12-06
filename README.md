@@ -109,10 +109,7 @@ notebooks/
   gnn_fixed_architecture_runs.ipynb      Kaggle GPU runs: one operator x c1..c7
   gnn_fixed_architecture_results.ipynb   tables and plots of the downloaded runs (outputs/train/)
   gnn_fixed_architecture_elliptic_runs.ipynb    Kaggle GPU runs on Elliptic++: one operator x c1..c7
-  gnn_transductive_gin_runs.ipynb               Kaggle GPU runs in the transductive setting: GIN x c1..c7
-  gnn_transductive_pna_runs.ipynb               the same for PNA
-  gnn_transductive_gat_runs.ipynb               the same for GATv2
-  gnn_transductive_transformer_runs.ipynb       the same for the Transformer
+  gnn_transductive_runs.ipynb                   Kaggle GPU runs in the transductive setting: one operator x c1..c7
   elliptic_data_preparation.ipynb        the Elliptic++ data preparation command and what it writes (runs on a laptop)
   EDA_elliptic.ipynb                     the Elliptic++ wallet graph: steps, size, labels, edges per transaction, degrees, split (runs on a laptop)
   gnn_parameter_matched_gin_runs.ipynb          Kaggle GPU runs: GIN x c1..c7 at hidden 304 (PNA's parameter count)
@@ -171,7 +168,7 @@ Data:
 |---|---|---|
 | Fixed-architecture grid (28 runs) | `python run.py -m model=gin,pna,gat,transformer feature_config=c1,c2,c3,c4,c5,c6,c7` | `outputs/train/<model>/` |
 | Same grid on Elliptic++ (28 runs; on Kaggle: `notebooks/gnn_fixed_architecture_elliptic_runs.ipynb`) | add `dataset=elliptic` | `outputs/elliptic/train/<model>/` |
-| Same grid in the transductive setting (28 runs; on Kaggle: the four `notebooks/gnn_transductive_<operator>_runs.ipynb`) | add `setting=transductive` | `outputs/train/<model>/*_transductive/` |
+| Same grid in the transductive setting (28 runs; on Kaggle: `notebooks/gnn_transductive_runs.ipynb`, once per operator) | add `setting=transductive` | `outputs/train/<model>/*_transductive/` |
 | Same grid, five seeds | add `seed=42,43,44,45,46` | `outputs/train/<model>/<run>/seed-<s>/` |
 | Node-encoding study (8 runs) | `python run.py -m model=gin,pna,gat,transformer feature_config=c4,c5 node_encoding=rwpe16` | `outputs/train/<model>/*_enc-rwpe16/` |
 | Tuned-GFP study (8 runs) | `python run.py -m model=gin,pna,gat,transformer feature_config=c4,c5 gfp_sheet=tuned` | `outputs/train/<model>/*_gfp-tuned/` |
@@ -198,8 +195,8 @@ two also need `hi-small-rwpe` and `hi-small-gfp-tuned`), `mlp_runs.ipynb`. Downl
 `outputs/`. Kaggle loses its files between sessions: to continue a search, put its `outputs/tuning/` back first.
 `gnn_fixed_architecture_elliptic_runs.ipynb` is the same grid on Elliptic++: its input is a Kaggle dataset with the
 files of `data/elliptic/` (name in `conf/dataset/elliptic.yaml`), its runs are written to `outputs/elliptic/`.
-The four `gnn_transductive_<operator>_runs.ipynb` each run one operator on c1..c7 with `setting=transductive` (same
-input dataset); a notebook also records the time per epoch and the GPU memory in use.
+`gnn_transductive_runs.ipynb` runs one operator (`MODEL` in its first cell) on c1..c7 with `setting=transductive`
+(same input dataset); it also records the time per epoch and the GPU memory in use.
 The three `gnn_parameter_matched_<operator>_runs.ipynb` repeat the fixed-architecture runs with a larger `hidden`
 (`hyperparameters.hidden=304` for GIN and GATv2, `236` for the Transformer), so that each operator has PNA's parameter
 count within 4.1%. Their runs keep the fixed-architecture run names: download their `results_small.zip`, whose run
