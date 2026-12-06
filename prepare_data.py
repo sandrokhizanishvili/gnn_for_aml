@@ -1,7 +1,8 @@
 '''Data preparation: the raw IBM HI-Small files in data/raw -> every input of run.py (conf/prepare_data.yaml).
 
-    python prepare_data.py               graphs (features, split, the three snapshots) -> rwpe -> gfp_tuned
-    python prepare_data.py step=rwpe     one step; each step skips files that already exist
+    python prepare_data.py                    graphs (features, split, the three snapshots) -> rwpe -> gfp_tuned
+    python prepare_data.py step=rwpe          one step; each step skips files that already exist
+    python prepare_data.py dataset=elliptic   the Elliptic++ graphs, from its raw files in data/elliptic/raw
 
 Writes under paths.data: train/val/test_graph.pt, feature_meta.json, rwpe/rwpe_k<k>_<split>.pt,
 gfp_variants/tuned.npy + tuned_cols.json. Same operations and order as the thesis notebooks, so the files come out
@@ -79,6 +80,24 @@ def node_features(cfg, account_to_idx):
     return torch.tensor(x), list(onehot.columns)
 
 
+def load_elliptic(cfg):
+    '''Elliptic++: one edge per (input wallet, output wallet) pair of a transaction, sorted by time step. An edge takes
+    the label and the columns of its transaction and an equal share of its total_BTC.
+    Returns the edges, the baseline columns and the rows where train and validation end.'''
+    e, raw = cfg['elliptic'], cfg['raw']
+    tx = pd.read_csv(f'{raw}/txs_features.csv', usecols=['txId', 'Time step'] + e['baseline']).merge(pd.read_csv(f'{raw}/txs_classes.csv'))
+    edges = pd.read_csv(f'{raw}/AddrTx_edgelist.csv').merge(pd.read_csv(f'{raw}/TxAddr_edgelist.csv'), on='txId').merge(tx, on='txId')
+    edges = edges[edges['Time step'] <= e['last_step']].sort_values('Time step', kind='stable').reset_index(drop=True)
+    node = pd.factorize(pd.concat([edges['input_address'], edges['output_address']]))[0]   # index by first appearance
+    edges['src'], edges['dst'] = node[:len(edges)], node[len(edges):]
+    edges['label'] = edges['class'].map({1: 1, 2: 0, 3: -1})   # illicit, licit, unknown
+    edges['Amount'] = edges['total_BTC'] / edges.groupby('txId')['txId'].transform('size')
+    base = np.log1p(edges[['Amount'] + e['baseline']]).add_suffix('_Log')
+    t1, t2 = (int(t) for t in np.searchsorted(edges['Time step'], e['split_steps'], side='right'))
+    print(f"{len(edges):,} edges | transactions {edges['txId'].nunique():,} | illicit edges {int((edges['label'] == 1).sum()):,} | wallets {node.max() + 1:,}")
+    return edges, base, t1, t2
+
+
 # ---------------------------------------------------------------- GFP
 
 def gfp_colnames(p):
@@ -93,26 +112,30 @@ def gfp_colnames(p):
     for who in ('source', 'dest'):
         for direction in ('out', 'in'):
             cols += [f'{who}_{names[k]}_{direction}' for k in p['vertex_stats_feats'] if k <= 2]
-            for label in ('ts', 'amt'):
+            for label in ({3: 'ts', 4: 'amt'}[c] for c in p['vertex_stats_cols']):
                 cols += [f'{who}_{names[k]}_{label}_{direction}' for k in p['vertex_stats_feats'] if k >= 3]
     return cols
 
 
-def run_gfp(cfg, edges, account_to_idx, params, work_dir):
-    '''snapml GFP over every transaction, streamed in batches -> float32 [n, features] (the 5 input columns dropped).'''
-    seconds = edges['Timestamp'].astype('int64') // 10**9
-    X = np.column_stack([np.arange(len(edges)), edges['src_account'].map(account_to_idx), edges['dst_account'].map(account_to_idx),
-                         seconds - seconds.min(), edges['Amount_USD']]).astype(np.float64)
+def node_ids_and_seconds(edges, account_to_idx):
+    '''HI-Small: the node index of the two accounts and the unix seconds of every transaction.'''
+    src, dst = (edges[c].map(account_to_idx).to_numpy() for c in ('src_account', 'dst_account'))
+    return src, dst, edges['Timestamp'].astype('int64').to_numpy() // 10**9
+
+
+def run_gfp(cfg, src, dst, seconds, amount, params, batch, work_dir):
+    '''snapml GFP over every edge, streamed in batches -> float32 [n, features] (the 5 input columns dropped).'''
+    X = np.column_stack([np.arange(len(src)), src, dst, seconds - seconds.min(), amount]).astype(np.float64)
     if not cfg['gfp']['python']:
-        return stream(X, params, cfg['gfp']['batch'])[:, 5:]
+        return stream(X, params, batch)[:, 5:]
     paths = [os.path.abspath(f'{work_dir}/_gfp_{name}') for name in ('input.npy', 'params.json', 'output.npy')]
     np.save(paths[0], X)
     json.dump(params, open(paths[1], 'w'))
     script = os.path.join(HERE, 'pipeline', 'gfp.py')
     wsl = cfg['gfp']['python'].startswith('wsl')
     args = [('/mnt/' + p[0].lower() + p[2:].replace('\\', '/')) if wsl else p for p in [script] + paths]
-    print(f"gfp: {len(X):,} edges in batches of {cfg['gfp']['batch']} through {cfg['gfp']['python']} ...", flush=True)
-    subprocess.run(cfg['gfp']['python'].split() + args + [str(cfg['gfp']['batch'])], check=True)
+    print(f"gfp: {len(X):,} edges in batches of {batch} through {cfg['gfp']['python']} ...", flush=True)
+    subprocess.run(cfg['gfp']['python'].split() + args + [str(batch)], check=True)
     out = np.load(paths[2])[:, 5:]
     for p in paths:
         os.remove(p)
@@ -123,32 +146,46 @@ def run_gfp(cfg, edges, account_to_idx, params, work_dir):
 
 def step_graphs(cfg, out):
     '''Features, the temporal split and the three cumulative snapshots.'''
-    edges, account_to_idx = load_raw(cfg)
-    t1, t2 = (int(len(edges) * f) for f in cfg['split'])
-    base = baseline_features(edges, t1, cfg['bank_risk_m'])
-    gfp_cols = gfp_colnames(cfg['gfp']['default'])
-    gfp = pd.DataFrame(run_gfp(cfg, edges, account_to_idx, cfg['gfp']['default'], out), columns=gfp_cols)
-    first = (edges.groupby('src_account').cumcount() == 0).to_numpy()   # causality: a first transaction sees at most its batch
-    assert gfp.loc[first, 'source_deg_out'].max() < cfg['gfp']['batch'], 'degrees beyond one batch: future leakage'
+    elliptic = cfg['dataset']['name'] == 'elliptic'
+    if elliptic:
+        edges, base, t1, t2 = load_elliptic(cfg)
+        src, dst, edge_time, amount = (edges[c].to_numpy() for c in ('src', 'dst', 'Time step', 'Amount'))
+        seconds = (edge_time - 1) * cfg['elliptic']['step_seconds']
+        x, node_cols = torch.ones(int(max(src.max(), dst.max())) + 1, 1), ['Constant']   # no node features: a placeholder of ones
+        params, batch = dict(cfg['gfp']['default'], **cfg['elliptic']['gfp']), cfg['elliptic']['gfp_batch']
+        meta = {'split_steps': cfg['elliptic']['split_steps']}
+    else:
+        edges, account_to_idx = load_raw(cfg)
+        t1, t2 = (int(len(edges) * f) for f in cfg['split'])
+        base = baseline_features(edges, t1, cfg['bank_risk_m'])
+        src, dst, seconds = node_ids_and_seconds(edges, account_to_idx)
+        edge_time, amount = seconds, edges['Amount_USD'].to_numpy()
+        x, node_cols = node_features(cfg, account_to_idx)
+        params, batch = cfg['gfp']['default'], cfg['gfp']['batch']
+        meta = {'truncation': f"kept Timestamp < {cfg['cutoff']}", 'bank_risk_smoothing_m': cfg['bank_risk_m']}
+    gfp_cols = gfp_colnames(params)
+    gfp = pd.DataFrame(run_gfp(cfg, src, dst, seconds, amount, params, batch, out), columns=gfp_cols)
+    if not elliptic:   # causality: a first transaction sees at most its batch
+        first = (edges.groupby('src_account').cumcount() == 0).to_numpy()
+        assert gfp.loc[first, 'source_deg_out'].max() < batch, 'degrees beyond one batch: future leakage'
     feats = pd.concat([base, gfp], axis=1).fillna(0).astype(np.float32)
     feats[gfp_cols] = normalise_gfp_sheet(feats[gfp_cols].to_numpy(), gfp_cols, t1)   # fit on the train rows only
-    x, node_cols = node_features(cfg, account_to_idx)
-    edge_index = torch.tensor(np.stack([edges['src_account'].map(account_to_idx).to_numpy(), edges['dst_account'].map(account_to_idx).to_numpy()]))
-    edge_time = torch.tensor(edges['Timestamp'].astype('int64').to_numpy() // 10**9)
+    edge_index, edge_time = torch.tensor(np.stack([src, dst])), torch.tensor(edge_time)
     edge_attr, labels = torch.tensor(feats.to_numpy(dtype=np.float32)), edges['label'].to_numpy()
     for split, n_rows, eval_start in (('train', t1, 0), ('val', t2, t1), ('test', len(edges), t2)):
-        eval_mask = np.arange(n_rows) >= eval_start
+        eval_mask = (np.arange(n_rows) >= eval_start) & (labels[:n_rows] >= 0)   # Elliptic++: unknown edges are -1
         # .clone(): a view would make torch.save write the whole array into every snapshot file
         graph = Data(x=x, edge_index=edge_index[:, :n_rows].clone(), edge_attr=edge_attr[:n_rows].clone(),
                      edge_time=edge_time[:n_rows].clone(), y=torch.tensor(np.where(eval_mask, labels[:n_rows], -1)),
-                     eval_mask=torch.tensor(eval_mask), num_nodes=len(account_to_idx))
+                     eval_mask=torch.tensor(eval_mask), num_nodes=len(x))
+        if elliptic:   # scores and the loss are per transaction
+            graph.tx_id = torch.tensor(edges['txId'].to_numpy()[:n_rows])
         torch.save(graph, f'{out}/{split}_graph.pt')
         print(f'{split:<5} edges={n_rows:>9,} evaluated={int(eval_mask.sum()):>9,} laundering={int((graph.y == 1).sum()):,}')
     base_cols = list(base.columns)
     json.dump({'BASE_EDGE_COLS': base_cols, 'GFP_FEAT_COLS': gfp_cols, 'EDGE_FEAT_COLS': base_cols + gfp_cols,
                'NODE_FEAT_COLS': node_cols, 'EDGE_DIM': len(base_cols) + len(gfp_cols), 'NODE_DIM': len(node_cols),
-               'truncation': f"kept Timestamp < {cfg['cutoff']}", 'bank_risk_smoothing_m': cfg['bank_risk_m'],
-               'split_rows': {'train': t1, 'val': t2, 'test': len(edges)}}, open(f'{out}/feature_meta.json', 'w'), indent=2)
+               **meta, 'split_rows': {'train': t1, 'val': t2, 'test': len(edges)}}, open(f'{out}/feature_meta.json', 'w'), indent=2)
 
 
 def rwpe(src, dst, num_nodes, k_max):
@@ -194,7 +231,8 @@ def step_gfp_tuned(cfg, out):
     edges['Amount_USD'] = np.expm1(np.log1p(edges['Amount_USD'].to_numpy()).astype(np.float32).astype(str).astype(np.float64))
     params = dict(cfg['gfp']['default'], **cfg['gfp']['tuned'])
     cols = gfp_colnames(params)
-    sheet = np.ascontiguousarray(run_gfp(cfg, edges, account_to_idx, params, out), dtype=np.float32)
+    inputs = *node_ids_and_seconds(edges, account_to_idx), edges['Amount_USD'].to_numpy()
+    sheet = np.ascontiguousarray(run_gfp(cfg, *inputs, params, cfg['gfp']['batch'], out), dtype=np.float32)
     assert sheet.shape == (len(edges), len(cols)) and not np.isnan(sheet).any()
     np.save(f'{out}/gfp_variants/tuned.npy', sheet)
     json.dump(cols, open(f'{out}/gfp_variants/tuned_cols.json', 'w'), indent=1)
@@ -205,9 +243,11 @@ def step_gfp_tuned(cfg, out):
 def main(cfg):
     cfg = OmegaConf.to_container(cfg, resolve=True)
     out = cfg['paths']['data']
-    assert os.path.isdir(cfg['raw']), f"{cfg['raw']}: put HI-Small_Trans.csv and HI-Small_accounts.csv there (or set raw=<folder>)"
+    assert os.path.isdir(cfg['raw']), f"{cfg['raw']}: put the raw files there (README, 'Quick start'), or set raw=<folder>"
     os.makedirs(out, exist_ok=True)
     steps = ('graphs', 'rwpe', 'gfp_tuned') if cfg['step'] == 'all' else (cfg['step'],)
+    if cfg['dataset']['name'] == 'elliptic':
+        steps = ('graphs',)   # the Elliptic++ grid uses neither rwpe nor the tuned sheet
     done = {'graphs': f'{out}/test_graph.pt', 'rwpe': f"{out}/rwpe/rwpe_k{max(cfg['rwpe']['k'])}_test.pt",
             'gfp_tuned': f'{out}/gfp_variants/tuned.npy'}
     for step in steps:

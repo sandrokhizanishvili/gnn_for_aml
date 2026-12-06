@@ -1,6 +1,7 @@
 # Results
 
-Test scores of every finished experiment in this repository. Data: IBM AML HI-Small, split in time 60 / 20 / 20.
+Test scores of every finished experiment in this repository. Data: IBM AML HI-Small, split in time 60 / 20 / 20
+(sections 1 to 7); Elliptic++ in section 8.
 
 How to read the tables:
 - Every score is in percent, on the test split (61.3 means 0.613).
@@ -252,6 +253,46 @@ self-loops of the graph and adds no synthetic ones.
 | c7 | 19.4 | 18.9 | 20.0 | 11.8 |
 
 PR-AUC changes by −1.0 to +0.2 points against the GATv2 rows of section 2: no effect.
+
+## 8. Elliptic++
+
+`outputs/elliptic/train/`. The real dataset (README, "Elliptic++"): the wallet graph, time steps 1-25 / 26-33 / 34-42.
+A row is scored per transaction: the probability of a transaction is the mean over its edges. These scores are not
+comparable with sections 1 to 7 (different data, graph construction and label source), nor with the Elliptic papers
+(another graph, other features, other test steps).
+
+| Model | F1 | Precision | Recall | PR-AUC |
+|---|---|---|---|---|
+| LightGBM, baseline columns (14) | 76.6 | 87.0 | 68.3 | 73.1 |
+| LightGBM, baseline + GFP columns (55) | 80.3 | 92.3 | 71.0 | 82.7 |
+
+- `outputs/elliptic/train/lightgbm/`. One run each, seed 42, no graph and no search: the values are fixed
+  (`conf/hyperparameters/lightgbm/fixed.yaml`: the HI-Small winner of section 1 with 100 trees). The round (75 in both
+  runs) and the threshold were chosen on validation.
+- With the GFP columns the test F1 is 3.7 points higher and the test PR-AUC 9.5 points higher.
+- Validation is lower than test here (F1 64.0 and 68.5, PR-AUC 68.6 and 75.8): its steps hold 21.2% illicit among the
+  labelled transactions, against 9.7% in train and 9.3% in test.
+- The GNN grid (4 operators × c1..c7) has not run yet.
+
+**Why time steps 43-49 are left out.** `outputs/elliptic_steps_1-49/`. The same two LightGBM runs on the first split,
+steps 1-29 / 30-39 / 40-49, with the test steps cut at the closure of a dark market at step 43 (Weber et al. 2019,
+section 4: "this event causes all methods to perform poorly after the shutdown").
+
+| Model | Steps | Illicit | Caught | F1 | PR-AUC |
+|---|---|---|---|---|---|
+| Baseline columns | validation 30-39 | 1,038 | 665 | 72.8 | 75.0 |
+| | test 40-42 | 467 | 270 | 68.3 | 63.6 |
+| | test 43-49 | 169 | 0 | 0.0 | 2.2 |
+| Baseline + GFP columns | validation 30-39 | 1,038 | 695 | 78.4 | 79.6 |
+| | test 40-42 | 467 | 306 | 75.0 | 78.1 |
+| | test 43-49 | 169 | 0 | 0.0 | 2.8 |
+
+- On steps 40-42 both models score about as on validation; from step 43 on neither catches one of the 169 illicit
+  transactions. Over all ten test steps the scores were F1 52.9 and 58.8, PR-AUC 38.5 and 55.2.
+- The gap between train and validation on that split was mostly change over time, not memorised rows: with 20% of the
+  train transactions held out at random, the model with the GFP columns scored F1 90.4 on the rows it was fitted on,
+  88.1 on the held-out ones of the same steps and 78.5 on validation (PR-AUC 98.0, 96.4, 79.2).
+- The cut was decided after these test scores were seen. No GNN had been scored on any test step.
 
 ## Not in this file
 

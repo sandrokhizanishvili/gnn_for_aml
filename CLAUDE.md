@@ -27,8 +27,10 @@ repo inherits (fixed architecture, evaluation protocol, leakage rules, writing s
   model shares (sampler, pruner, budget), composed into every `space.yaml`. A GNN operator's own search parameters
   are the `space:` block of `conf/model/<operator>.yaml`; their fixed-architecture values are `CONV` in
   `pipeline/gnn/model.py`. What is searched and how lives in these yaml files only, never in Python. LightGBM and the
-  MLP have `space.yaml` only: a searched winner is never pasted into a yaml, it lives in `recipe.json` (written by
-  mode tune, read by mode final), so there is one source of truth and no mode train for them.
+  MLP have `space.yaml`: a searched winner is never pasted into it, it lives in `recipe.json` (written by mode tune,
+  read by mode final), so a search has one source of truth. The one exception is `hyperparameters/lightgbm/fixed.yaml`
+  (mode train, used for the Elliptic++ cross-check): fixed values copied once from the HI-Small winner, never searched
+  again. The MLP has no mode train.
   `tuning/<model>/{search,final}.yaml` are the saved commands (Hydra's experiment pattern: `# @package _global_` +
   `override /model`, `override /hyperparameters`, the mode and the sweep); LightGBM and the MLP run only through them.
 - **One search for every model** (README, "Evaluation protocol"): Optuna TPE + Hyperband, 100 trials per study, no
@@ -42,6 +44,15 @@ repo inherits (fixed architecture, evaluation protocol, leakage rules, writing s
   read with `float_precision='round_trip'` (the default parser is one bit off, which changes the GFP amount
   statistics). `data/` holds the thesis files and is what every run uses. Do not change an operation in
   `prepare_data.py` without redoing that comparison.
+- **Two datasets, one pipeline.** `dataset=hi_small` (default) or `dataset=elliptic` (`conf/dataset/`) selects where
+  the files and the runs are; the Elliptic++ settings are the `elliptic:` block of `conf/prepare_data.yaml`. Elliptic++
+  keeps the HI-Small settings: every difference and its reason is a row of README, "Elliptic++", "What differs from
+  HI-Small"; a new difference needs a new row. A graph with `tx_id` is scored and weighted per transaction
+  (`pipeline/gnn/train.py`); the HI-Small graphs have no `tx_id` and must stay bit-identical.
+- **Two settings, one code path.** `setting=inductive` (default) uses the three growing graphs; `setting=transductive`
+  gives every split all edges for message passing and keeps each split's scored edges and labels
+  (`use_whole_graph` in `pipeline/data.py`, built in memory at load time; run name suffix `_transductive`). It runs a
+  GNN in mode train only. A new split (random, by laundering attempt, by community) is a new decision, not a flag.
 - **Protocol is fixed** (README, "Protocol"). Threshold on validation, test scored once, every metric on three splits,
   `invariant_params` identical within a family. The restructure of 30 Oct 2026 was checked byte-identical against
   the previous `aml_hydra` code on a data slice (every mode, every model); the one deliberate change since is the

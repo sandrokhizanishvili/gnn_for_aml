@@ -1,8 +1,10 @@
 # Data preparation (prepare_data.py): the raw IBM HI-Small files in ${paths.data}/raw -> every input of run.py.
 #   python prepare_data.py                 every step: graphs -> rwpe -> gfp_tuned (a finished step is skipped)
 #   python prepare_data.py step=rwpe       one step
+#   python prepare_data.py dataset=elliptic   the Elliptic++ graphs from its four raw files (block "elliptic" below)
 defaults:
   - _self_
+  - dataset: hi_small
   - machine: local
 
 step: all                     # all | graphs | rwpe | gfp_tuned
@@ -50,6 +52,23 @@ gfp:                          # IBM snapml GraphFeaturePreprocessor, streamed ca
 
 rwpe:
   k: [8, 16]                  # walk lengths; one file per (k, split), from the snapshot's own edges without self-loops
+
+elliptic:                     # dataset=elliptic: what replaces the HI-Small settings above (README, "Elliptic++")
+  last_step: 42               # later steps are dropped: a dark market closed at step 43, and after it no method
+                              # finds the illicit transactions (Weber et al. 2019, section 4)
+  split_steps: [25, 33]       # last time step of train and of validation (60% and 80% of the 42 steps, rounded down)
+  step_seconds: 1209600       # GFP time of an edge = (time step - 1) x two weeks (Weber et al. 2019)
+  baseline: [total_BTC, fees, size, in_BTC_min, in_BTC_max, in_BTC_mean, in_BTC_median, in_BTC_total,
+             out_BTC_min, out_BTC_max, out_BTC_mean, out_BTC_median, out_BTC_total]   # + the edge's own amount; all as log1p
+  gfp_batch: 0                # one GFP batch per time step: there is no order inside a step
+  gfp:                        # gfp.default with these changes; an edge sees its own time step and the 3 before it
+    time_window: 3024000      # 2.5 steps: snapml drops old edges one batch late, so the statistics see 4 steps
+    vertex_stats_tw: 3024000
+    vertex_stats_cols: [4]    # the amount only: every edge of a step has the same time
+    scatter-gather_tw: 4233600   # 3.5 steps: a pattern reaches 3 steps back
+    temp-cycle_tw: 4233600
+    lc-cycle_tw: 4233600
+    lc-cycle_len: 5           # 6 did not finish the first time step in 3 hours; 5 takes 5.4 minutes
 
 hydra:
   job:

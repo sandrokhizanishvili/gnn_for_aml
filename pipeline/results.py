@@ -20,8 +20,9 @@ MODE_DIR = {'train': 'train', 'tune': 'tuning', 'final': 'final'}
 
 # ---------------------------------------------------------------- names and folders
 
-def run_name(model, feature_config, hp, node_encoding='none', gfp_sheet='default'):
-    '''<model>_mp-<mp>_readout-<readout>_dir-<in | both>[_ports][_ego][_enc-<encoding>][_gfp-<sheet>]; both = reverse_mp.'''
+def run_name(model, feature_config, hp, node_encoding='none', gfp_sheet='default', setting='inductive'):
+    '''<model>_mp-<mp>_readout-<readout>_dir-<in | both>[_ports][_ego][_enc-<encoding>][_gfp-<sheet>][_transductive];
+    both = reverse_mp.'''
     name = f"{model}_mp-{feature_config['mp']}_readout-{feature_config['readout']}_dir-{'both' if hp['reverse_mp'] else 'in'}"
     if hp['port_numbers']:
         name += '_ports'
@@ -31,6 +32,8 @@ def run_name(model, feature_config, hp, node_encoding='none', gfp_sheet='default
         name += f'_enc-{node_encoding}'
     if gfp_sheet != 'default':
         name += f'_gfp-{gfp_sheet}'
+    if setting != 'inductive':
+        name += f'_{setting}'
     return name
 
 
@@ -66,7 +69,7 @@ def result_row(name, cfg, best_epoch, threshold, n_params, n_invariant, metrics)
     row = {'run': name, 'operator': cfg['model']['name'], 'mp': cfg['feature_config']['mp'],
            'readout': cfg['feature_config']['readout'], 'mp_direction': 'both' if hp.get('reverse_mp') else 'in',
            'port_numbers': bool(hp.get('port_numbers')), 'ego_ids': bool(hp.get('ego_ids')), 'temporal_sampling': False,
-           'node_enc': cfg['node_encoding'], 'gfp_variant': cfg['gfp_sheet'], 'seed': cfg['seed'],
+           'node_enc': cfg['node_encoding'], 'gfp_variant': cfg['gfp_sheet'], 'setting': cfg['setting'], 'seed': cfg['seed'],
            'best_epoch': best_epoch, 'threshold': threshold, 'params': n_params, 'invariant_params': n_invariant}
     row.update({f'{split}_{m}': v for split in SPLITS for m, v in metrics[split].items()})
     return row
@@ -104,6 +107,8 @@ def save_predictions(out_dir, graphs, preds, threshold):
                                     'src': graph.edge_index[0, edge_id].numpy(), 'dst': graph.edge_index[1, edge_id].numpy(),
                                     'edge_time': graph.edge_time[edge_id].numpy(), 'y': preds[split]['y'], 'prob': prob,
                                     'pred': (prob >= threshold).astype(int)}))
+        if 'tx_id' in graph:   # Elliptic++: a row is a transaction, placed at its first edge
+            frames[-1]['tx_id'] = graph.tx_id[edge_id].numpy()
     table = pd.concat(frames).sort_values('edge_id')
     assert table['edge_id'].is_unique, 'edge_id must identify every scored edge once'
     table.to_csv(f'{out_dir}/predictions.csv', index=False)

@@ -1,0 +1,4 @@
+# Elliptic++ (Bitcoin wallets and transactions), the real dataset: dataset=elliptic in prepare_data.py and run.py.
+name: elliptic
+subfolder: /elliptic    # added to paths.data and paths.outputs: data/elliptic, outputs/elliptic
+kaggle: /kaggle/input/datasets/sandrokhizanishvili/elliptic-gnn

@@ -1,5 +1,6 @@
 '''Reading data/ (the output of prepare_data.py): the three cumulative snapshots, the edge-column sets, the node
 encodings, the tuned GFP sheet, the train + val graph of the final retrain, the 93-column matrix of the tabular models.'''
+import copy
 import json
 import random
 
@@ -13,8 +14,6 @@ from pipeline.gfp import normalise_gfp_sheet
 
 SPLITS = ('train', 'val', 'test')
 BASE_NODE_DIM = 6                          # the entity one-hots every run has; a node encoding comes after them
-BASE_EDGE_DIM = 20                         # baseline edge columns, always edge_attr[:, :20]
-GFP_WIDTH = {'default': 61, 'tuned': 64}   # default = the sheet inside the graph files; tuned = gfp_variants/tuned.npy
 NODE_ENCODINGS = ('none', 'rwpe8', 'rwpe16')
 
 
@@ -32,21 +31,24 @@ def load_graphs(data_dir, gfp_sheet='default', splits=SPLITS):
     ('train', 'val'): the test snapshot is never read.'''
     assert gfp_sheet == 'default' or tuple(splits) == SPLITS, 'the tuned GFP sheet is aligned with all three snapshots'
     graphs = {split: torch.load(f'{data_dir}/{split}_graph.pt', weights_only=False) for split in splits}
-    assert graphs['train'].edge_attr.shape[1] == BASE_EDGE_DIM + GFP_WIDTH['default'], 'edge_attr must be 20 baseline + 61 GFP columns'
+    meta = json.load(open(f'{data_dir}/feature_meta.json'))
+    n_base, n_gfp = len(meta['BASE_EDGE_COLS']), len(meta['GFP_FEAT_COLS'])   # HI-Small: 20 + 61; Elliptic++: 14 + 41
+    assert graphs['train'].edge_attr.shape[1] == n_base + n_gfp, 'edge_attr must be the baseline columns, then the GFP columns'
 
     if gfp_sheet == 'tuned':
         gfp_cols = json.load(open(f'{data_dir}/gfp_variants/tuned_cols.json'))
         sheet = np.load(f'{data_dir}/gfp_variants/tuned.npy')
         n_train, n_all = graphs['train'].edge_index.shape[1], graphs['test'].edge_index.shape[1]
-        assert sheet.shape == (n_all, GFP_WIDTH['tuned']), f'tuned sheet {sheet.shape}: one row per edge of the test snapshot, 64 columns'
+        n_gfp = len(gfp_cols)
+        assert sheet.shape == (n_all, n_gfp), f'tuned sheet {sheet.shape}: one row per edge of the test snapshot, {n_gfp} columns'
         sheet = torch.from_numpy(normalise_gfp_sheet(sheet, gfp_cols, n_train))
         for g in graphs.values():
-            g.edge_attr = torch.cat([g.edge_attr[:, :BASE_EDGE_DIM], sheet[:g.edge_index.shape[1]]], dim=1)
+            g.edge_attr = torch.cat([g.edge_attr[:, :n_base], sheet[:g.edge_index.shape[1]]], dim=1)
 
-    base_idx = list(range(BASE_EDGE_DIM))
-    gfp_idx = list(range(BASE_EDGE_DIM, BASE_EDGE_DIM + GFP_WIDTH[gfp_sheet]))
+    base_idx = list(range(n_base))
+    gfp_idx = list(range(n_base, n_base + n_gfp))
     col_sets = {'none': [], 'base': base_idx, 'gfp': gfp_idx, 'full': base_idx + gfp_idx}
-    print(f"edge_attr width {len(col_sets['full'])} (base {BASE_EDGE_DIM} + gfp {GFP_WIDTH[gfp_sheet]}, sheet {gfp_sheet})")
+    print(f"edge_attr width {len(col_sets['full'])} (base {n_base} + gfp {n_gfp}, sheet {gfp_sheet})")
     for split, g in graphs.items():
         n_eval, n_pos = int(g.eval_mask.sum()), int((g.y[g.eval_mask] == 1).sum())
         print(f'{split:<5} nodes={g.num_nodes:,} edges={g.edge_index.shape[1]:,} '
@@ -79,6 +81,22 @@ def make_trainval_graph(graphs):
                 eval_mask=torch.ones(n_all, dtype=torch.bool), num_nodes=val.num_nodes)
 
 
+def use_whole_graph(graphs):
+    '''Transductive setting: train and val get every edge of the test snapshot and keep their own scored edges and labels.'''
+    whole = graphs['test']
+    n_all = whole.edge_index.shape[1]
+    for split in ('train', 'val'):
+        own = graphs[split]
+        n_own = own.edge_index.shape[1]
+        assert torch.equal(whole.edge_index[:, :n_own], own.edge_index) and torch.equal(whole.edge_attr[:n_own], own.edge_attr), \
+            f'{split} snapshot must be the first edges of the test snapshot'
+        graph = copy.copy(whole)
+        graph.eval_mask = torch.cat([own.eval_mask, torch.zeros(n_all - n_own, dtype=torch.bool)])
+        graph.y = torch.cat([own.y, torch.full((n_all - n_own,), -1, dtype=own.y.dtype)])
+        graphs[split] = graph
+        print(f'{split:<5} transductive: edges={n_all:,} evaluated={int(graph.eval_mask.sum()):,}')
+
+
 def port_numbers(node, neighbour):
     '''Per edge, the rank (from 0) of `neighbour` among the distinct neighbours of `node`, by first transaction;
     parallel edges share a number. The edges must be sorted by time.'''
@@ -103,6 +121,13 @@ def add_port_numbers(graphs, col_sets):
         print(f'{split:<5} largest in-port / out-port: {ports[split].max(0).values.int().tolist()}')
     for name, cols in col_sets.items():
         col_sets[name] = cols + [first_col, first_col + 1]
+
+
+def transaction_weight(tx):
+    '''Per edge, 1 / (edges of its transaction), scaled to mean 1: every transaction counts once in a loss.'''
+    _, index, edges_of_tx = np.unique(tx, return_inverse=True, return_counts=True)
+    weight = 1 / edges_of_tx[index]
+    return (weight / weight.mean()).astype(np.float32)
 
 
 def degree_histograms(graph):

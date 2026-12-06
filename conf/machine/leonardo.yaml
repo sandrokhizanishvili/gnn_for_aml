@@ -5,8 +5,8 @@ defaults:
   - override /hydra/launcher: submitit_slurm
 machine: leonardo
 paths:
-  data: data
-  outputs: outputs
+  data: data${dataset.subfolder}
+  outputs: outputs${dataset.subfolder}
 hydra:
   launcher:
     submitit_folder: ${hydra.sweep.dir}/jobs/%j   # job scripts and logs, next to the overrides of the launch

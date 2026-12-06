@@ -11,17 +11,18 @@ import numpy as np
 
 
 def stream(X, params, batch):
-    '''snapml transform in causal batches -> float32 [n, 5 + features].'''
+    '''snapml transform in causal batches -> float32 [n, 5 + features]. batch = 0: one batch per timestamp.'''
     from snapml import GraphFeaturePreprocessor
     gfp = GraphFeaturePreprocessor()
     gfp.set_params(params)
     out, t0 = None, time.time()
-    for start in range(0, len(X), batch):
-        part = gfp.transform(X[start:start + batch])
+    starts = list(range(0, len(X), batch)) if batch else np.flatnonzero(np.diff(X[:, 3], prepend=-1)).tolist()
+    for start, stop in zip(starts, starts[1:] + [len(X)]):
+        part = gfp.transform(X[start:stop])
         if out is None:
             out = np.empty((len(X), part.shape[1]), dtype=np.float32)
         out[start:start + len(part)] = part
-        if start % 1_000_000 < batch:
+        if not batch or start % 1_000_000 < batch:
             print(f'  gfp {start:,}/{len(X):,} ({time.time() - t0:.0f}s)', flush=True)
     return out
 

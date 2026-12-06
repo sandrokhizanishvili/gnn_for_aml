@@ -3,6 +3,7 @@ history row, the threshold sensitivity table.'''
 import time
 
 import numpy as np
+import pandas as pd
 from sklearn.metrics import (average_precision_score, f1_score, precision_recall_curve, precision_score,
                              recall_score, roc_auc_score)
 
@@ -18,6 +19,12 @@ def best_f1_threshold(y, p):
     precision, recall, thresholds = precision_recall_curve(y, p)
     f1 = 2 * precision[:-1] * recall[:-1] / (precision[:-1] + recall[:-1] + 1e-12)
     return float(thresholds[f1.argmax()]), float(f1.max())
+
+
+def per_transaction(y, p, positions, tx):
+    '''One row per transaction: its label, the mean probability of its edges, the position of its first edge.'''
+    rows = pd.DataFrame({'y': y, 'p': p, 'position': positions}).groupby(tx).agg({'y': 'first', 'p': 'mean', 'position': 'min'})
+    return rows['y'].to_numpy(), rows['p'].to_numpy(), rows['position'].to_numpy()
 
 
 def weighted_bce(y, p, pos_weight):

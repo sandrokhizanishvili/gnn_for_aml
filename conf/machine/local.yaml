@@ -3,5 +3,5 @@
 # For a data slice override the paths: paths.data=<folder> paths.outputs=<folder>.
 machine: local
 paths:
-  data: data             # raw/ (the IBM files), train/val/test_graph.pt, feature_meta.json, rwpe/, gfp_variants/
-  outputs: outputs
+  data: data${dataset.subfolder}         # raw/, train/val/test_graph.pt, feature_meta.json, rwpe/, gfp_variants/
+  outputs: outputs${dataset.subfolder}

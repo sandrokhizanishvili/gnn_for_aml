@@ -1,8 +1,9 @@
-# One run. Groups: hyperparameters (gnn/fixed | <model>/space), model (gin | pna | gat | transformer | gps | lightgbm | mlp),
-# feature_config (c1..c7), machine (local | kaggle | leonardo), tuning (a saved search / final-retrain command: it
-# selects the model, its hyperparameters file, the mode and the sweep).
+# One run. Groups: dataset (hi_small | elliptic), hyperparameters (gnn/fixed | <model>/space), model (gin | pna | gat |
+# transformer | gps | lightgbm | mlp), feature_config (c1..c7), machine (local | kaggle | leonardo), tuning (a saved
+# search / final-retrain command: it selects the model, its hyperparameters file, the mode and the sweep).
 defaults:
   - _self_
+  - dataset: hi_small
   - hyperparameters: gnn/fixed
   - model: gin
   - feature_config: c5
@@ -11,7 +12,8 @@ defaults:
 
 mode: train             # train | tune | final | check
 seed: 42
-worker: 0               # tune only: several workers can share one study, each with its own number
+setting: inductive      # inductive | transductive (message passing over all edges in every split)
+worker: 0              # tune only: several workers can share one study, each with its own number
 node_encoding: none     # none | rwpe8 | rwpe16   (random-walk columns appended to the 6 entity one-hots)
 gfp_sheet: default      # default | tuned        (which GFP sheet fills the 61 / 64 GFP columns)
 

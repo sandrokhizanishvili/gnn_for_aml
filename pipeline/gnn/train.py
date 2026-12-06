@@ -13,9 +13,9 @@ from sklearn.metrics import average_precision_score
 from torch_geometric.data import Data, HeteroData
 from torch_geometric.loader import LinkNeighborLoader
 
-from pipeline.data import SPLITS, set_seed
+from pipeline.data import SPLITS, set_seed, transaction_weight
 from pipeline.gnn.model import device
-from pipeline.metrics import compute_metrics, epoch_row, weighted_bce
+from pipeline.metrics import compute_metrics, epoch_row, per_transaction, weighted_bce
 
 FORWARD, REVERSE = ('node', 'to', 'node'), ('node', 'rev_to', 'node')   # the two edge types of reverse_mp
 
@@ -42,7 +42,12 @@ def make_loader(graph, shuffle, mp_idx, readout_idx, r):
                   edge_label_index=seed_index, edge_label=graph.y[seed_mask].float())
     if r['num_workers'] > 0:
         kwargs.update(num_workers=int(r['num_workers']), persistent_workers=False)
-    return LinkNeighborLoader(mp_graph, **kwargs), seed_feats
+    loader = LinkNeighborLoader(mp_graph, **kwargs)
+    loader.seed_tx = loader.seed_weight = None
+    if 'tx_id' in graph:   # Elliptic++: a transaction is several seed edges; it is scored once and counts once in the loss
+        loader.seed_tx = graph.tx_id[seed_mask]
+        loader.seed_weight = torch.from_numpy(transaction_weight(loader.seed_tx.numpy())).to(device)
+    return loader, seed_feats
 
 
 def make_loaders(graphs, mp_idx, readout_idx, r, splits=SPLITS):
@@ -69,7 +74,8 @@ def forward_batch(model, batch, seed_feats):
 
 @torch.no_grad()
 def predict(model, loader, seed_feats):
-    '''Labels, probabilities and seed positions (input_id) of every seed edge of the loader.'''
+    '''Labels, probabilities and seed positions (input_id) of every seed edge of the loader; of every transaction
+    when the loader has seed_tx.'''
     model.eval()
     labels, probs, positions = [], [], []
     iter(loader)   # discarded: the thesis runs drew one extra shuffle permutation here (tqdm), kept for the same random stream
@@ -78,7 +84,10 @@ def predict(model, loader, seed_feats):
         probs.append(torch.sigmoid(logits).cpu().numpy())
         labels.append(y.cpu().numpy())
         positions.append(seed_edges(batch).input_id.cpu().numpy())
-    return np.concatenate(labels).astype(int), np.concatenate(probs), np.concatenate(positions)
+    y, p, positions = np.concatenate(labels).astype(int), np.concatenate(probs), np.concatenate(positions)
+    if loader.seed_tx is None:
+        return y, p, positions
+    return per_transaction(y, p, positions, loader.seed_tx.numpy()[positions])
 
 
 def score_all_splits(model, loaders, graphs, threshold, seed):
@@ -104,6 +113,8 @@ def train_epoch(model, loader, feats, optimizer, criterion, scaler):
     for batch in loader:
         optimizer.zero_grad()
         logits, y = forward_batch(model, batch, feats)
+        if loader.seed_weight is not None:
+            criterion.weight = loader.seed_weight[seed_edges(batch).input_id]
         loss = criterion(logits, y)
         scaler.scale(loss).backward()
         scaler.step(optimizer)

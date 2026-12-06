@@ -2,10 +2,12 @@
 
     python run.py model=gin feature_config=c5                       one fixed-architecture run (mode train)
     python run.py -m model=gin,pna feature_config=c1,c2,c3          a multirun
+    python run.py model=gin feature_config=c5 setting=transductive  the same run with all edges in message passing
     python run.py -m tuning=gnn/search machine=leonardo             the GNN search: 4 workers per (model, feature_config)
     python run.py -m tuning=gnn/final machine=leonardo              the 5-seed retrain of every frozen winner
     python run.py -m tuning=lightgbm/search                         the LightGBM search (one job; same with mlp)
     python run.py -m tuning=lightgbm/final                          its frozen winner (recipe.json) x 5 seeds
+    python run.py model=lightgbm hyperparameters=lightgbm/fixed     LightGBM with fixed values, no search
     python run.py mode=check machine=leonardo                       environment test on a GPU node
 
 A finished run (results.json / recipe.json) returns at once; an interrupted run continues from resume.pt, an
@@ -18,6 +20,7 @@ import os
 import platform
 
 import hydra
+import numpy as np
 import pandas as pd
 import torch
 from omegaconf import OmegaConf
@@ -123,6 +126,25 @@ def tabular_inputs(cfg, graphs):
     if cfg['model']['name'] == 'mlp':
         X = torch.from_numpy(mlp_model.standardise(X, rows, cfg['hyperparameters']['std_floor'])).to(gnn_model.device)
     return X, y, rows
+
+
+def train_lightgbm(cfg, name, out_dir, graphs, col_sets):
+    '''LightGBM with the fixed values on the readout columns of the feature configuration and the node columns of both
+    ends, no message passing; results.json last.'''
+    hp, last, readout = cfg['hyperparameters'], graphs['test'], cfg['feature_config']['readout']
+    x, (src, dst) = last.x.numpy(), last.edge_index.numpy()
+    X = np.hstack([last.edge_attr[:, col_sets[readout]].numpy(), x[src], x[dst]])
+    rows = {split: graph.eval_mask.numpy().nonzero()[0] for split, graph in graphs.items()}   # the scored edges of each split
+    y = np.full(len(X), -1)
+    for split, graph in graphs.items():
+        y[rows[split]] = graph.y.numpy()[rows[split]]
+    tx = last.tx_id.numpy() if 'tx_id' in last else None   # Elliptic++: scored and weighted per transaction
+    booster, best_round, threshold, scores, preds = lgb_train.fit_fixed_booster(hp, X, y, rows, tx, cfg['seed'])
+    booster.save_model(f'{out_dir}/model.txt')
+    results.save_predictions(out_dir, graphs, preds, threshold)
+    row = results.result_row(name, dict(cfg, feature_config={'mp': 'none', 'readout': readout}), best_round, threshold, best_round, 0, scores)
+    row.update(mp_direction='none')
+    results.save_run(out_dir, row, hp)
 
 
 def final_tabular(cfg, name, out_dir, graphs, frozen):
@@ -235,12 +257,15 @@ def main(cfg):
     hp, model, mode = cfg['hyperparameters'], cfg['model'], cfg['mode']
     assert hp['for'] == (model['name'] if model['kind'] == 'tabular' else 'gnn'), f"hyperparameters for {hp['for']}, model {model['name']}: lightgbm and mlp run as tuning=<model>/search and tuning=<model>/final"
     assert mode == 'train' or 'search' in hp, f"mode {mode} needs hyperparameters={hp['for']}/space"
+    assert cfg['setting'] == 'inductive' or (cfg['setting'] == 'transductive' and model['kind'] == 'gnn' and mode == 'train'
+                                             and cfg['node_encoding'] == 'none'), \
+        'setting=transductive runs a GNN in mode train without a node encoding; every other run is setting=inductive'
     if model['kind'] == 'tabular':
-        assert mode != 'train', f"{model['name']} has no fixed values: run tuning={model['name']}/search, then tuning={model['name']}/final"
+        assert mode != 'train' or 'params' in hp, f"mode train needs fixed values (hyperparameters=lightgbm/fixed); a search runs as tuning={model['name']}/search, then tuning={model['name']}/final"
         assert cfg['node_encoding'] == 'none', 'the tabular models use the 6 entity one-hots only'
-        name = f"{model['name']}_readout-full"
+        name = f"{model['name']}_readout-{cfg['feature_config']['readout'] if mode == 'train' else 'full'}"
     else:
-        name = results.run_name(model['name'], cfg['feature_config'], hp, cfg['node_encoding'], cfg['gfp_sheet'])
+        name = results.run_name(model['name'], cfg['feature_config'], hp, cfg['node_encoding'], cfg['gfp_sheet'], cfg['setting'])
         if model.get('local', 'gin') != 'gin':
             name += f"_local-{model['local']}"
     out_dir = results.run_dir(cfg, name)
@@ -253,11 +278,15 @@ def main(cfg):
     results.save_config(cfg, out_dir)
     splits = ('train', 'val') if mode == 'tune' else data.SPLITS   # a search never reads the test snapshot
     graphs, col_sets, node_dim = data.load_graphs(cfg['paths']['data'], cfg['gfp_sheet'], splits)
+    if cfg['setting'] == 'transductive':
+        data.use_whole_graph(graphs)
     if model['kind'] == 'gnn':
         node_dim = data.set_node_encoding(graphs, cfg['node_encoding'], cfg['paths']['data'])
         if hp['port_numbers']:
             data.add_port_numbers(graphs, col_sets)
 
+    if mode == 'train' and model['kind'] == 'tabular':
+        return train_lightgbm(cfg, name, out_dir, graphs, col_sets)
     if mode == 'train':
         return train_gnn(cfg, name, out_dir, graphs, col_sets, node_dim, recipe_of(hp))
     if mode == 'tune':

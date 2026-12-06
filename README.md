@@ -70,6 +70,7 @@ conf/
       space.yaml                  the GNN search space shared by every operator
     lightgbm/
       space.yaml                  LightGBM settings + search space
+      fixed.yaml                  LightGBM with fixed values (mode train): the search winner, 100 trees
     mlp/
       space.yaml                  MLP settings + search space
   machine/
@@ -108,6 +109,12 @@ notebooks/
   gnn_fixed_architecture_runs.ipynb      Kaggle GPU runs: one operator x c1..c7
   gnn_fixed_architecture_results.ipynb   tables and plots of the downloaded runs (outputs/train/)
   gnn_fixed_architecture_elliptic_runs.ipynb    Kaggle GPU runs on Elliptic++: one operator x c1..c7
+  gnn_transductive_gin_runs.ipynb               Kaggle GPU runs in the transductive setting: GIN x c1..c7
+  gnn_transductive_pna_runs.ipynb               the same for PNA
+  gnn_transductive_gat_runs.ipynb               the same for GATv2
+  gnn_transductive_transformer_runs.ipynb       the same for the Transformer
+  elliptic_data_preparation.ipynb        the Elliptic++ data preparation command and what it writes (runs on a laptop)
+  EDA_elliptic.ipynb                     the Elliptic++ wallet graph: steps, size, labels, edges per transaction, degrees, split (runs on a laptop)
   gnn_parameter_matched_gin_runs.ipynb          Kaggle GPU runs: GIN x c1..c7 at hidden 304 (PNA's parameter count)
   gnn_parameter_matched_gat_runs.ipynb          the same for GATv2, hidden 304
   gnn_parameter_matched_transformer_runs.ipynb  the same for the Transformer, hidden 236
@@ -164,6 +171,7 @@ Data:
 |---|---|---|
 | Fixed-architecture grid (28 runs) | `python run.py -m model=gin,pna,gat,transformer feature_config=c1,c2,c3,c4,c5,c6,c7` | `outputs/train/<model>/` |
 | Same grid on Elliptic++ (28 runs; on Kaggle: `notebooks/gnn_fixed_architecture_elliptic_runs.ipynb`) | add `dataset=elliptic` | `outputs/elliptic/train/<model>/` |
+| Same grid in the transductive setting (28 runs; on Kaggle: the four `notebooks/gnn_transductive_<operator>_runs.ipynb`) | add `setting=transductive` | `outputs/train/<model>/*_transductive/` |
 | Same grid, five seeds | add `seed=42,43,44,45,46` | `outputs/train/<model>/<run>/seed-<s>/` |
 | Node-encoding study (8 runs) | `python run.py -m model=gin,pna,gat,transformer feature_config=c4,c5 node_encoding=rwpe16` | `outputs/train/<model>/*_enc-rwpe16/` |
 | Tuned-GFP study (8 runs) | `python run.py -m model=gin,pna,gat,transformer feature_config=c4,c5 gfp_sheet=tuned` | `outputs/train/<model>/*_gfp-tuned/` |
@@ -173,6 +181,7 @@ Data:
 | Progress, checks and summaries of the GNN search | `python aggregate.py machine=leonardo` | `trials.csv`, `tuning_curves.png` |
 | Retrain the winners (40 jobs) | `python run.py -m tuning=gnn/final machine=leonardo` | `outputs/final/<model>/` |
 | LightGBM: search, then the winner × 5 seeds | `python run.py -m tuning=lightgbm/search`, then `python run.py -m tuning=lightgbm/final` | `outputs/tuning/lightgbm/`, `outputs/final/lightgbm/` |
+| LightGBM with fixed values, no search: baseline columns, then baseline + GFP (Elliptic++) | `python run.py -m dataset=elliptic model=lightgbm hyperparameters=lightgbm/fixed feature_config=c1,c3` | `outputs/elliptic/train/lightgbm/` |
 | MLP: the same with `mlp` (on Kaggle: `notebooks/mlp_runs.ipynb`) | `python run.py -m tuning=mlp/search`, then `python run.py -m tuning=mlp/final` | `outputs/tuning/mlp/`, `outputs/final/mlp/` |
 
 ## Where to run
@@ -189,6 +198,8 @@ two also need `hi-small-rwpe` and `hi-small-gfp-tuned`), `mlp_runs.ipynb`. Downl
 `outputs/`. Kaggle loses its files between sessions: to continue a search, put its `outputs/tuning/` back first.
 `gnn_fixed_architecture_elliptic_runs.ipynb` is the same grid on Elliptic++: its input is a Kaggle dataset with the
 files of `data/elliptic/` (name in `conf/dataset/elliptic.yaml`), its runs are written to `outputs/elliptic/`.
+The four `gnn_transductive_<operator>_runs.ipynb` each run one operator on c1..c7 with `setting=transductive` (same
+input dataset); a notebook also records the time per epoch and the GPU memory in use.
 The three `gnn_parameter_matched_<operator>_runs.ipynb` repeat the fixed-architecture runs with a larger `hidden`
 (`hyperparameters.hidden=304` for GIN and GATv2, `236` for the Transformer), so that each operator has PNA's parameter
 count within 4.1%. Their runs keep the fixed-architecture run names: download their `results_small.zip`, whose run
@@ -237,8 +248,9 @@ tar -czf results_predictions.tar.gz $(find outputs/final -name predictions.csv)
 - Elliptic++ runs have the same folders under `outputs/elliptic/`; a row of their `predictions.csv` is a transaction
   (`tx_id`).
 - `<run>` = `<model>_mp-<mp>_readout-<readout>_dir-in`, plus `_enc-rwpe16` or `_gfp-tuned` when used. With reverse
-  message passing `_dir-in` becomes `_dir-both`; port numbers add `_ports`, ego IDs `_ego`.
-  LightGBM and MLP: `lightgbm_readout-full`, `mlp_readout-full`.
+  message passing `_dir-in` becomes `_dir-both`; port numbers add `_ports`, ego IDs `_ego`; the transductive setting
+  adds `_transductive` at the end.
+  LightGBM and MLP: `lightgbm_readout-full`, `mlp_readout-full`; LightGBM with fixed values: `lightgbm_readout-<readout>`.
 - `results.json` holds seven metrics on train, validation and test: F1, precision, recall, PR-AUC, ROC-AUC, and
   precision and recall in the top 5 %. It also stores the threshold, the best epoch and the hyperparameters.
 - `recipe.json` is the frozen winner of a search: its values, its best epoch (LightGBM: round) and its validation
@@ -264,6 +276,19 @@ tar -czf results_predictions.tar.gz $(find outputs/final -name predictions.csv)
 | Neighbours sampled, batch size | [100, 100], 8,192 edges |
 | Training | Adam, learning rate 1e-3 with cosine decay, 20 epochs, positive-class weight 8 |
 | Parameters shared by all configs of one operator | GIN 67,587 · GATv2 67,585 · PNA 427,265 · Transformer 133,121 |
+
+**Inductive and transductive setting** (`setting`, default `inductive`)
+
+| | `setting=inductive` | `setting=transductive` |
+|---|---|---|
+| Edges in message passing, training | the train edges | all edges |
+| Edges in message passing, validation | the train and validation edges | all edges |
+| Edges in message passing, test | all edges | all edges |
+| Edges in the loss and scored per split | the 60 / 20 / 20 split by time | the same edges |
+
+- The transductive graphs are built when a run starts, from the same three graph files; no file is prepared for them.
+- Every input column is the same in both settings. Labels are never model inputs.
+- `setting=transductive` runs a GNN in mode train, without a node encoding.
 
 **Reverse message passing, port numbers, ego IDs** (Egressy et al., AAAI 2024; three switches in `fixed.yaml`, off by default)
 
@@ -320,6 +345,9 @@ tar -czf results_predictions.tar.gz $(find outputs/final -name predictions.csv)
 **LightGBM and MLP baselines** (`conf/hyperparameters/lightgbm/`, `conf/hyperparameters/mlp/`)
 - Inputs: the 93 columns the GNN classifier sees (81 edge columns + 6 + 6 account-type one-hots).
 - Search spaces: the two `space.yaml` files. The MLP uses the GNN values wherever a setting means the same.
+- LightGBM also has a mode train with fixed values (`hyperparameters=lightgbm/fixed`): fit on train, the round with
+  the best validation PR-AUC (every 25 rounds), the threshold on validation, test scored once. Its inputs are the
+  readout columns of the feature configuration plus the node columns of both ends.
 
 ## Elliptic++
 
@@ -333,20 +361,24 @@ python run.py dataset=elliptic model=gin feature_config=c5
 ```
 
 - Raw files: `txs_features.csv`, `txs_classes.csv`, `AddrTx_edgelist.csv`, `TxAddr_edgelist.csv`.
-- The preparation writes `train/val/test_graph.pt` and `feature_meta.json` to `data/elliptic/`; the GFP step takes
-  about 10 minutes.
-- Search, final retrain, LightGBM and MLP are not set up for Elliptic++ (they expect a label on every edge).
+- The preparation writes `train/val/test_graph.pt` and `feature_meta.json` to `data/elliptic/`; the whole preparation
+  takes about 10 minutes on a laptop (`notebooks/elliptic_data_preparation.ipynb` runs it and shows what it wrote).
+- The modes tune and final are not set up for Elliptic++ (they expect a label on every edge).
+- LightGBM without a graph: `python run.py -m dataset=elliptic model=lightgbm hyperparameters=lightgbm/fixed
+  feature_config=c1,c3`. The values are fixed (`conf/hyperparameters/lightgbm/fixed.yaml`: the HI-Small search
+  winner, 100 trees), nothing is searched. It sees the readout columns of the configuration (c1 = baseline, c3 =
+  baseline + GFP) and is scored and weighted per transaction like the GNNs.
 
 **The graph**
 
 | | |
 |---|---|
-| Nodes | 822,942 wallets |
-| Edges | 2,868,964: one per (input wallet, output wallet) pair of a transaction |
-| Transactions | 202,804; illicit 2%, licit 21%, unknown 77% |
-| Time | 49 time steps, about two weeks apart; no order inside a step |
-| Split | steps 1-29 train, 30-39 validation, 40-49 test |
-| Labelled transactions (illicit) | train 26,227 (2,871) · validation 8,744 (1,038) · test 11,074 (636) |
+| Nodes | 697,242 wallets |
+| Edges | 2,215,839: one per (input wallet, output wallet) pair of a transaction |
+| Transactions | 173,356; illicit 2.5%, licit 20.2%, unknown 77.2% |
+| Time | time steps 1-42 of the 49, about two weeks apart; no order inside a step |
+| Split | steps 1-25 train, 26-33 validation, 34-42 test (60% and 80% of the 42 steps) |
+| Labelled transactions (illicit) | train 24,058 (2,337) · validation 5,127 (1,088) · test 10,263 (951) |
 
 **Which feature goes where**
 
@@ -361,30 +393,32 @@ python run.py dataset=elliptic model=gin feature_config=c5
 | # | Change | Reason |
 |---|---|---|
 | 1 | One edge per (input wallet, output wallet) pair of a transaction | a Bitcoin transaction has several payers and receivers |
-| 2 | 965 transactions are left out (519 licit, 446 unknown) | they have no wallets in the files |
+| 2 | 729 transactions of steps 1-42 are left out (429 licit, 300 unknown) | they have no wallets in the files |
 | 3 | Edge amount = total_BTC / number of edges of the transaction, in BTC | the files do not say who paid whom |
-| 4 | Edge time = the time step; split at the step boundaries 29 and 39 | no finer time exists |
+| 4 | Edge time = the time step; split at the step boundaries 25 and 33 | no finer time exists |
 | 5 | Edges of unknown transactions stay in the graph but are not in the loss or the metrics | 77% of transactions have no label |
 | 6 | Baseline = 14 columns instead of 20, all as log1p | the HI-Small columns (hour, bank, payment format) do not exist; log1p is what HI-Small does to its amount |
 | 7 | Node input = one column of ones instead of 6 account-type columns | no node feature without the future; ones is the placeholder of IBM's code (github.com/IBM/Multi-GNN) |
 | 8 | GFP: one batch per time step instead of 128 edges | no order inside a step |
 | 9 | GFP: every window = the edge's time step and the 3 before it, instead of 1 day (scatter-gather: 6 hours) | steps are two weeks apart: a 1-day window would see one step |
 | 10 | GFP: statistics on the amount only, not on the timestamp | all edges of a step share one time |
-| 11 | GFP: length-constrained cycles of length 5 instead of 6 | length 6 does not finish one time step |
+| 11 | GFP: length-constrained cycles of length 5 instead of 6 | length 6 did not finish the first time step in 3 hours (8 threads); length 5 takes 5.4 minutes for it |
 | 12 | Threshold, best epoch and the seven metrics are per transaction: its probability = the mean over its edges | the label belongs to the transaction, and a transaction is several edges (median 2, largest 22,545) |
-| 13 | Loss: an edge has the weight 1 / (edges of its transaction), so every transaction counts once | in the train steps the largest 1% of transactions hold 72% of the labelled edges |
+| 13 | Loss: an edge has the weight 1 / (edges of its transaction), so every transaction counts once | in the train steps the largest 1% of transactions hold 73% of the labelled edges |
+| 14 | Time steps 43-49 are left out (29,448 transactions, 169 of them illicit) | a dark market closed at step 43 and "this event causes all methods to perform poorly after the shutdown" (Weber et al. 2019, section 4); LightGBM trained on steps 1-29 caught none of the 169 (`RESULTS.md`, section 8). HI-Small also leaves out its last days |
 
 Everything else is the HI-Small setting: the model, the fixed architecture, c1..c7, the GFP feature groups, bins and
 normalisation, the protocol.
 
 **Limits**
 - The equal split of the amount is an assumption.
-- GFP has no time inside a step: temporal cycles exist only across steps (0.2% of edges).
+- GFP has no time inside a step: temporal cycles exist only across steps (0.18% of edges).
 - Results on HI-Small and Elliptic++ are not comparable: different data, graph construction and label source.
 - Results are not comparable with Weber et al. or Elmougy and Liu either: they classify nodes of the transaction graph
   with 166 or 183 features and test on steps 35-49.
 - The baseline leaves out the 93 local columns the Elliptic literature uses.
-- A dark market closed at step 43 (Weber et al.): 467 of the 636 illicit test transactions are in steps 40-42.
+- Nothing is claimed about the time after the dark-market closure: steps 43-49 are not in the experiment. The cut
+  was decided after a LightGBM test on all 49 steps (`RESULTS.md`, section 8); no GNN had been scored on a test step.
 
 ## Documents
 

@@ -1,0 +1,19 @@
+# LightGBM with fixed values (mode train): the winner of the HI-Small search with 100 trees, nothing searched.
+#   python run.py -m dataset=elliptic model=lightgbm hyperparameters=lightgbm/fixed feature_config=c1,c3
+# The model sees the readout columns of the feature configuration (c1 = baseline, c3 = baseline + GFP) and no graph.
+for: lightgbm
+settings:                    # as in lightgbm/space.yaml
+  objective: binary
+  bagging_freq: 1
+  verbose: -1
+params:                      # trial 41 of the HI-Small LightGBM search
+  num_leaves: 26
+  learning_rate: 0.02820464389659974
+  min_data_in_leaf: 264
+  feature_fraction: 0.7113520179866148
+  bagging_fraction: 0.9632560821548531
+  lambda_l1: 1.5594630087261268
+  lambda_l2: 4.1140064975205455
+  scale_pos_weight: 1.0459185811168945
+rounds: 100                  # trees
+check_every: 25              # rounds between two validation scores; the best one is kept

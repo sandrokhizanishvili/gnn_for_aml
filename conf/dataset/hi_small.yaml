@@ -1,0 +1,4 @@
+# IBM HI-Small, the default dataset of every run and of prepare_data.py: its files sit directly in the data folder.
+name: hi_small
+subfolder: ''           # added to paths.data and paths.outputs
+kaggle: /kaggle/input/datasets/sandrokhizanishvili/hi-small-gnn
