@@ -97,6 +97,20 @@ def use_whole_graph(graphs):
         print(f'{split:<5} transductive: edges={n_all:,} evaluated={int(graph.eval_mask.sum()):,}')
 
 
+def add_later_days(test, data_dir):
+    '''The test snapshot with the transactions after the cutoff appended as neighbours (never scored); their labels.'''
+    later = torch.load(f'{data_dir}/later_days.pt', weights_only=False)
+    n_later = later['edge_index'].shape[1]
+    assert later['edge_attr'].shape[1] == test.edge_attr.shape[1] and later['x'].shape[1] == test.x.shape[1], \
+        'later_days.pt holds the default edge and node columns: no node encoding, tuned GFP sheet or port numbers'
+    graph = Data(x=torch.cat([test.x, later['x']]), edge_index=torch.cat([test.edge_index, later['edge_index']], dim=1),
+                 edge_attr=torch.cat([test.edge_attr, later['edge_attr']]), edge_time=torch.cat([test.edge_time, later['edge_time']]),
+                 y=torch.cat([test.y, torch.full((n_later,), -1, dtype=test.y.dtype)]),
+                 eval_mask=torch.cat([test.eval_mask, torch.zeros(n_later, dtype=torch.bool)]), num_nodes=len(test.x) + len(later['x']))
+    print(f"test + later days: edges={graph.edge_index.shape[1]:,} (later {n_later:,}) evaluated={int(graph.eval_mask.sum()):,}")
+    return graph, later['label']
+
+
 def port_numbers(node, neighbour):
     '''Per edge, the rank (from 0) of `neighbour` among the distinct neighbours of `node`, by first transaction;
     parallel edges share a number. The edges must be sorted by time.'''

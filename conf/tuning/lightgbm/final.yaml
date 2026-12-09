@@ -1,5 +1,6 @@
 # @package _global_
 # The frozen lightgbm winner (recipe.json) refit on train + val x 5 seeds -> outputs/final/lightgbm/<run>/seed-<s>/.
+# Add feature_config=c1 (baseline columns) or c7 (GFP columns) to refit the same winner on fewer columns.
 defaults:
   - override /model: lightgbm
   - override /hyperparameters: lightgbm/space

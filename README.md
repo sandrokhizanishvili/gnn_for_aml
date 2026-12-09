@@ -88,7 +88,8 @@ conf/
       search.yaml
       final.yaml
 pipeline/
-  data.py                         load the snapshots, encodings, the 93-column matrix
+  data.py                         load the snapshots, encodings, the 93-column matrix, the later days
+  explain.py                      Shapley values (LightGBM) and GNNExplainer (GNN) for test transactions
   gfp.py                          GFP features (snapml stream) and their normalisation
   metrics.py                      threshold sweep, the seven metrics
   results.py                      output files: results.json, predictions.csv, curves.png
@@ -112,6 +113,9 @@ notebooks/
   gnn_transductive_runs.ipynb                   Kaggle GPU runs in the transductive setting: one operator x c1..c7
   elliptic_data_preparation.ipynb        the Elliptic++ data preparation command and what it writes (runs on a laptop)
   EDA_elliptic.ipynb                     the Elliptic++ wallet graph: steps, size, labels, edges per transaction, degrees, split (runs on a laptop)
+  lightgbm_elliptic_runs.ipynb           the Elliptic++ LightGBM command and its train / val / test metrics (runs on a laptop)
+  lone_and_chain_scores_elliptic.ipynb   test PR-AUC and ROC-AUC of lone illicit transactions and of illicit chains, every Elliptic++ GNN run (runs on a laptop)
+  lightgbm_feature_sets_runs.ipynb       the HI-Small LightGBM winner on the baseline columns, the GFP columns, both (runs on a laptop)
   gnn_parameter_matched_gin_runs.ipynb          Kaggle GPU runs: GIN x c1..c7 at hidden 304 (PNA's parameter count)
   gnn_parameter_matched_gat_runs.ipynb          the same for GATv2, hidden 304
   gnn_parameter_matched_transformer_runs.ipynb  the same for the Transformer, hidden 236
@@ -122,12 +126,14 @@ notebooks/
   gnn_reverse_ports_ego_gat_runs.ipynb          the same for GATv2
   gnn_reverse_ports_ego_transformer_runs.ipynb  the same for the Transformer
   first_transaction_explanations.ipynb   Kaggle GPU: which inputs make PNA (c2) and LightGBM catch the first transaction of a pattern
+  gnn_later_days_runs.ipynb              Kaggle GPU: the trained grid scored again with the days after the cutoff in the test graph; GNNExplainer for PNA on c2
+  later_days_results.ipynb               the scores without and with the later days, the Shapley values, the GNNExplainer weights (runs on a laptop)
   mlp_runs.ipynb                         Kaggle GPU: the MLP search, then its final
   EDA.ipynb                              the transaction graph: size, self-loops, degrees (runs on a laptop)
   thesis_figures.mplstyle                the matplotlib style of every thesis figure
 environment.yml                   conda environment
-data/                             not versioned: raw/, the graphs, rwpe/, gfp_variants/; elliptic/ = the same for Elliptic++
-outputs/                          not versioned: train/, tuning/, final/, logs/; elliptic/ = the Elliptic++ runs
+data/                             not versioned: raw/, the graphs, rwpe/, gfp_variants/, later_days.pt; elliptic/ = the same for Elliptic++
+outputs/                          not versioned: train/, tuning/, final/, rescore/, explain/, logs/; elliptic/ = the Elliptic++ runs
 ```
 
 ## Quick start
@@ -156,7 +162,8 @@ Data:
 
 - One command = one run: `python run.py` plus settings, e.g. `model=pna seed=43`.
 - `-m` runs every combination: `-m model=gin,pna feature_config=c1,c2` = 4 runs.
-- `mode`: `train` (fixed architecture), `tune` (search), `final` (retrain the search winner), `check` (setup test).
+- `mode`: `train` (fixed architecture), `tune` (search), `final` (retrain the search winner), `check` (setup test),
+  `rescore` and `explain` (a trained model, with the days after the cutoff in the test graph: "Later days").
 - If a run stops, run the same command again: finished runs are skipped, stopped ones continue.
 - A search is one Optuna study per model (GNN: per model and config). Jobs can share a study with `worker=<n>`;
   never start the same worker number twice.
@@ -177,7 +184,11 @@ Data:
 | One GNN study, one worker | `python run.py tuning=gnn/search model=gin feature_config=c2` | same |
 | Progress, checks and summaries of the GNN search | `python aggregate.py machine=leonardo` | `trials.csv`, `tuning_curves.png` |
 | Retrain the winners (40 jobs) | `python run.py -m tuning=gnn/final machine=leonardo` | `outputs/final/<model>/` |
+| Later days, data: the transactions after the cutoff with the same features (once, on a laptop) | `python prepare_data.py step=later_days` | `data/later_days.pt` |
+| Later days, scores: the trained grid scores the test rows without and with the later days in the graph (28 runs, no training; on Kaggle: `notebooks/gnn_later_days_runs.ipynb`) | `python run.py -m mode=rescore model=gin,pna,gat,transformer feature_config=c1,c2,c3,c4,c5,c6,c7` | `outputs/rescore/<model>/` |
+| Later days, explanations: GNNExplainer for a trained GNN (on Kaggle, the same notebook), Shapley values for the LightGBM final (on a laptop); tables in `notebooks/later_days_results.ipynb` | `python run.py mode=explain model=pna feature_config=c2`, `python run.py tuning=lightgbm/final mode=explain` | `outputs/explain/<model>/` |
 | LightGBM: search, then the winner × 5 seeds | `python run.py -m tuning=lightgbm/search`, then `python run.py -m tuning=lightgbm/final` | `outputs/tuning/lightgbm/`, `outputs/final/lightgbm/` |
+| The LightGBM winner on the baseline columns only, then the GFP columns only (on a laptop: `notebooks/lightgbm_feature_sets_runs.ipynb`) | `python run.py -m tuning=lightgbm/final feature_config=c1,c7 seed=42` | `outputs/final/lightgbm/lightgbm_readout-base/`, `lightgbm_readout-gfp/` |
 | LightGBM with fixed values, no search: baseline columns, then baseline + GFP (Elliptic++) | `python run.py -m dataset=elliptic model=lightgbm hyperparameters=lightgbm/fixed feature_config=c1,c3` | `outputs/elliptic/train/lightgbm/` |
 | MLP: the same with `mlp` (on Kaggle: `notebooks/mlp_runs.ipynb`) | `python run.py -m tuning=mlp/search`, then `python run.py -m tuning=mlp/final` | `outputs/tuning/mlp/`, `outputs/final/mlp/` |
 
@@ -196,7 +207,8 @@ two also need `hi-small-rwpe` and `hi-small-gfp-tuned`), `mlp_runs.ipynb`. Downl
 `gnn_fixed_architecture_elliptic_runs.ipynb` is the same grid on Elliptic++: its input is a Kaggle dataset with the
 files of `data/elliptic/` (name in `conf/dataset/elliptic.yaml`), its runs are written to `outputs/elliptic/`.
 `gnn_transductive_runs.ipynb` runs one operator (`MODEL` in its first cell) on c1..c7 with `setting=transductive`
-(same input dataset); it also records the time per epoch and the GPU memory in use.
+(same input dataset), with 4 sampling processes and mixed precision (`SPEED`), which the fixed-architecture runs did
+not use; it also records the time per epoch and the GPU memory in use.
 The three `gnn_parameter_matched_<operator>_runs.ipynb` repeat the fixed-architecture runs with a larger `hidden`
 (`hyperparameters.hidden=304` for GIN and GATv2, `236` for the Transformer), so that each operator has PNA's parameter
 count within 4.1%. Their runs keep the fixed-architecture run names: download their `results_small.zip`, whose run
@@ -211,6 +223,9 @@ and patterns), and a dataset with `pna/best.pt` + `pna/results.json` of
 `outputs/train/pna/pna_mp-base_readout-base_dir-in/seed-42/` and `lightgbm/seed-<s>/final.txt` of
 `outputs/final/lightgbm/lightgbm_readout-full/`. It writes its figures to `/kaggle/working/figures/` and every
 computed value (scores, SHAP values, sampled subgraphs, GNNExplainer masks) to `/kaggle/working/values/`.
+`gnn_later_days_runs.ipynb` trains nothing: it runs `mode=rescore` for the grid and `mode=explain` for PNA on c2. Inputs:
+`sandrokhizanishvili/hi-small-gnn`, `hi-small-later-days` (`later_days.pt`) and `hi-small-grid-models` (the `best.pt`
+and `results.json` of the grid runs in their `train/<model>/<run>/seed-42/` folders).
 
 **Cineca (Leonardo Booster).** Activate the environment, then run the commands of "Experiments" with
 `machine=leonardo`. Each job gets one GPU for up to 24 h; a job cut by the limit is requeued and continues.
@@ -240,6 +255,8 @@ tar -czf results_predictions.tar.gz $(find outputs/final -name predictions.csv)
 | `outputs/tuning/<model>/<run>/` | `study.log` (the study), `trials.csv` (one row per trial), `tuning_curves.png`, `recipe.json`; GNN and MLP: `t<number>/history.csv` per trial |
 | `outputs/final/<model>/<run>/seed-<s>/` | as in `train/`, with `final.pt` (LightGBM: `final.txt`) |
 | `outputs/final/<model>/<run>/` | `batch_summary_final.csv`, `seed_summary_final.csv` |
+| `outputs/rescore/<model>/<run>/seed-<s>/` | `results.json` (the seven test metrics without the later days, with them, and those saved by the training run), `predictions.csv` (one row per test edge: `prob`, `prob_later_days`), `config.yaml` |
+| `outputs/explain/<model>/<run>/seed-<s>/` | `explained.csv` (the explained test transactions, their attempt and typology), `results.json`; LightGBM: `shap_values.npz`; GNN: `edge_weights.csv` (one row per neighbour edge of a transaction), `summary.csv` (one row per transaction) |
 | `outputs/logs/<timestamp>/` | overrides of one launch; on Cineca also the job logs |
 
 - Elliptic++ runs have the same folders under `outputs/elliptic/`; a row of their `predictions.csv` is a transaction
@@ -247,7 +264,8 @@ tar -czf results_predictions.tar.gz $(find outputs/final -name predictions.csv)
 - `<run>` = `<model>_mp-<mp>_readout-<readout>_dir-in`, plus `_enc-rwpe16` or `_gfp-tuned` when used. With reverse
   message passing `_dir-in` becomes `_dir-both`; port numbers add `_ports`, ego IDs `_ego`; the transductive setting
   adds `_transductive` at the end.
-  LightGBM and MLP: `lightgbm_readout-full`, `mlp_readout-full`; LightGBM with fixed values: `lightgbm_readout-<readout>`.
+  LightGBM and MLP: `lightgbm_readout-full`, `mlp_readout-full`; LightGBM with fixed values, or a final with
+  `feature_config=c1` / `c7`: `lightgbm_readout-<readout>`.
 - `results.json` holds seven metrics on train, validation and test: F1, precision, recall, PR-AUC, ROC-AUC, and
   precision and recall in the top 5 %. It also stores the threshold, the best epoch and the hyperparameters.
 - `recipe.json` is the frozen winner of a search: its values, its best epoch (LightGBM: round) and its validation
@@ -287,6 +305,41 @@ tar -czf results_predictions.tar.gz $(find outputs/final -name predictions.csv)
 - Every input column is the same in both settings. Labels are never model inputs.
 - `setting=transductive` runs a GNN in mode train, without a node encoding.
 
+**Speed settings** (`fixed.yaml`, on by default in mode train, rescore and explain)
+
+| Setting | What it does |
+|---|---|
+| `hyperparameters.num_workers=4` | four processes sample the neighbours |
+| `hyperparameters.mixed_precision=true` | the forward pass runs in 16-bit numbers; weights and loss stay 32-bit |
+
+- The fixed-architecture grid, the Elliptic++ grid, the parameter-matched, node-encoding and tuned-GFP runs finished
+  before this default and ran with `hyperparameters.num_workers=0 hyperparameters.mixed_precision=false`: add the two
+  to repeat one of them exactly.
+- GNNExplainer always runs in 32-bit: it needs gradients, and 16-bit ones can vanish without a gradient scaler.
+
+**Later days** (`prepare_data.py step=later_days`, then `mode=rescore` and `mode=explain`)
+
+The data are cut on 11 Sep: the 8 later days hold 1,108 transactions, 655 of them laundering, which complete
+laundering attempts that started earlier. Of the 73 attempts of two or more transactions that start in the test
+window, 64 end in those days. The later days are put back as neighbours only; nothing is trained again.
+
+| | Every other run | `mode=rescore`, `mode=explain` |
+|---|---|---|
+| Edges in message passing, test | the 5,077,237 edges before the cutoff | the same + the 1,108 later edges |
+| Edges scored | the test rows | the same test rows; a later edge is never scored or explained |
+| Model | trained in the run | the `best.pt` of the mode train run with the same options |
+
+- `step=later_days` computes the 81 edge columns of the later transactions exactly as for the earlier ones: the
+  same GFP settings in one stream over all days, the bank risk and the normalisation of the train rows. It then
+  checks that its rows before the cutoff equal `test_graph.pt` and saves only the later rows.
+- `mode=rescore` scores the test rows twice with the same settings, without and with the later days, so the
+  difference is the later days alone. The saved scores of the training run are kept next to them.
+- LightGBM is not scored again: each of its 93 columns looks back in time, so later days cannot change a test score.
+- `mode=explain` explains the test transactions of the laundering attempts (two or more transactions) that start in
+  the test window. LightGBM: exact Shapley values (TreeSHAP), plus 1,000 random licit test rows as the reference.
+  GNN: GNNExplainer on the neighbourhood sampled for each transaction; each neighbour edge gets a weight and is
+  marked as same attempt, other laundering or licit, and as a later day or not.
+
 **Reverse message passing, port numbers, ego IDs** (Egressy et al., AAAI 2024; three switches in `fixed.yaml`, off by default)
 
 | Switch | What it adds |
@@ -314,8 +367,8 @@ tar -czf results_predictions.tar.gz $(find outputs/final -name predictions.csv)
 
 - Studies: LightGBM, MLP, and each GNN operator on c2 and on c4 (8 studies).
 - A trial that runs out of GPU memory or diverges is recorded without a score and cannot win.
-- `hyperparameters.mixed_precision=true` runs the model's forward pass in 16-bit numbers (weights and loss stay
-  32-bit): less GPU memory and less time per epoch. Off by default; a winner is retrained in the precision of its search.
+- The search runs in 32-bit numbers (`mixed_precision: false` in `gnn/space.yaml`); a winner is retrained in the
+  precision of its search.
 
 **GNN search space** (`conf/hyperparameters/gnn/space.yaml` + `space:` in `conf/model/<operator>.yaml`)
 
@@ -342,6 +395,9 @@ tar -czf results_predictions.tar.gz $(find outputs/final -name predictions.csv)
 **LightGBM and MLP baselines** (`conf/hyperparameters/lightgbm/`, `conf/hyperparameters/mlp/`)
 - Inputs: the 93 columns the GNN classifier sees (81 edge columns + 6 + 6 account-type one-hots).
 - Search spaces: the two `space.yaml` files. The MLP uses the GNN values wherever a setting means the same.
+- The LightGBM final also runs on fewer columns: `feature_config=c1` keeps the 20 baseline columns, `c7` the 61 GFP
+  columns, each with the 12 account-type columns. The values, the number of rounds and the threshold stay those of
+  the search on all 93 columns, so read the test PR-AUC (it does not use the threshold).
 - LightGBM also has a mode train with fixed values (`hyperparameters=lightgbm/fixed`): fit on train, the round with
   the best validation PR-AUC (every 25 rounds), the threshold on validation, test scored once. Its inputs are the
   readout columns of the feature configuration plus the node columns of both ends.
@@ -364,7 +420,8 @@ python run.py dataset=elliptic model=gin feature_config=c5
 - LightGBM without a graph: `python run.py -m dataset=elliptic model=lightgbm hyperparameters=lightgbm/fixed
   feature_config=c1,c3`. The values are fixed (`conf/hyperparameters/lightgbm/fixed.yaml`: the HI-Small search
   winner, 100 trees), nothing is searched. It sees the readout columns of the configuration (c1 = baseline, c3 =
-  baseline + GFP) and is scored and weighted per transaction like the GNNs.
+  baseline + GFP) and is scored and weighted per transaction like the GNNs. `notebooks/lightgbm_elliptic_runs.ipynb`
+  runs it and shows the metrics.
 
 **The graph**
 
@@ -402,7 +459,7 @@ python run.py dataset=elliptic model=gin feature_config=c5
 | 11 | GFP: length-constrained cycles of length 5 instead of 6 | length 6 did not finish the first time step in 3 hours (8 threads); length 5 takes 5.4 minutes for it |
 | 12 | Threshold, best epoch and the seven metrics are per transaction: its probability = the mean over its edges | the label belongs to the transaction, and a transaction is several edges (median 2, largest 22,545) |
 | 13 | Loss: an edge has the weight 1 / (edges of its transaction), so every transaction counts once | in the train steps the largest 1% of transactions hold 73% of the labelled edges |
-| 14 | Time steps 43-49 are left out (29,448 transactions, 169 of them illicit) | a dark market closed at step 43 and "this event causes all methods to perform poorly after the shutdown" (Weber et al. 2019, section 4); LightGBM trained on steps 1-29 caught none of the 169 (`RESULTS.md`, section 8). HI-Small also leaves out its last days |
+| 14 | Time steps 43-49 are left out (29,448 transactions, 169 of them illicit) | a dark market closed at step 43 and "this event causes all methods to perform poorly after the shutdown" (Weber et al. 2019, section 4); LightGBM trained on steps 1-29 caught none of the 169. HI-Small also leaves out its last days |
 
 Everything else is the HI-Small setting: the model, the fixed architecture, c1..c7, the GFP feature groups, bins and
 normalisation, the protocol.
@@ -415,7 +472,7 @@ normalisation, the protocol.
   with 166 or 183 features and test on steps 35-49.
 - The baseline leaves out the 93 local columns the Elliptic literature uses.
 - Nothing is claimed about the time after the dark-market closure: steps 43-49 are not in the experiment. The cut
-  was decided after a LightGBM test on all 49 steps (`RESULTS.md`, section 8); no GNN had been scored on a test step.
+  was decided after a LightGBM test on all 49 steps; no GNN had been scored on a test step.
 
 ## Documents
 

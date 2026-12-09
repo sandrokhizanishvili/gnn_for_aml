@@ -15,7 +15,7 @@ from pipeline.data import SPLITS
 from pipeline.metrics import METRIC_COLS, METRICS
 
 matplotlib.use('Agg')   # files only, never a window
-MODE_DIR = {'train': 'train', 'tune': 'tuning', 'final': 'final'}
+MODE_DIR = {'train': 'train', 'tune': 'tuning', 'final': 'final', 'rescore': 'rescore', 'explain': 'explain'}
 
 
 # ---------------------------------------------------------------- names and folders
@@ -38,7 +38,7 @@ def run_name(model, feature_config, hp, node_encoding='none', gfp_sheet='default
 
 
 def run_root(outputs, mode, model, name):
-    '''outputs/<train | tuning | final>/<model>/<run>: shared by every seed of one run.'''
+    '''outputs/<train | tuning | final | rescore | explain>/<model>/<run>: shared by every seed of one run.'''
     return f'{outputs}/{MODE_DIR[mode]}/{model}/{name}'
 
 

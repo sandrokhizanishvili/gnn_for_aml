@@ -7,8 +7,12 @@
     python run.py -m tuning=gnn/final machine=leonardo              the 5-seed retrain of every frozen winner
     python run.py -m tuning=lightgbm/search                         the LightGBM search (one job; same with mlp)
     python run.py -m tuning=lightgbm/final                          its frozen winner (recipe.json) x 5 seeds
+    python run.py -m tuning=lightgbm/final feature_config=c1,c7 seed=42   the same winner on the baseline / GFP columns only
     python run.py model=lightgbm hyperparameters=lightgbm/fixed     LightGBM with fixed values, no search
     python run.py mode=check machine=leonardo                       environment test on a GPU node
+    python run.py mode=rescore model=pna feature_config=c2          a trained GNN scored again, the later days in the test graph
+    python run.py mode=explain model=pna feature_config=c2          GNNExplainer for test laundering attempts (same graph)
+    python run.py tuning=lightgbm/final mode=explain                Shapley values of the LightGBM final for the same transactions
 
 A finished run (results.json / recipe.json) returns at once; an interrupted run continues from resume.pt, an
 interrupted search from its study.log.
@@ -25,7 +29,7 @@ import pandas as pd
 import torch
 from omegaconf import OmegaConf
 
-from pipeline import data, metrics, results, tune
+from pipeline import data, explain, metrics, results, tune
 from pipeline.gnn import model as gnn_model, train as gnn_train, tune as gnn_tune
 from pipeline.lightgbm import model as lgb_model, train as lgb_train, tune as lgb_tune
 from pipeline.mlp import model as mlp_model, train as mlp_train, tune as mlp_tune
@@ -118,6 +122,62 @@ def final_gnn(cfg, name, out_dir, graphs, col_sets, node_dim, frozen):
     results.save_run(out_dir, row, r, extra={'threshold_sensitivity': sensitivity, 'trial_id': frozen['trial']})
 
 
+# ---------------------------------------------------------------- a trained model: rescore, explain
+
+def load_trained_gnn(cfg, name, graphs, col_sets, node_dim, r):
+    '''The model of the finished mode train run with this configuration, its two column sets and its results.json.'''
+    trained = f"{results.run_root(cfg['paths']['outputs'], 'train', cfg['model']['name'], name)}/seed-{cfg['seed']}"
+    assert os.path.exists(f'{trained}/best.pt'), f'{trained}/best.pt not found: mode train first, with the same options'
+    mp_idx, readout_idx = col_sets[cfg['feature_config']['mp']], col_sets[cfg['feature_config']['readout']]
+    model, _, _ = build(cfg, graphs['train'], node_dim, mp_idx, readout_idx, r)
+    model.load_state_dict(torch.load(f'{trained}/best.pt', map_location=gnn_model.device))
+    return model, mp_idx, readout_idx, json.load(open(f'{trained}/results.json'))
+
+
+def rescore_gnn(cfg, name, out_dir, graphs, col_sets, node_dim, r):
+    '''A trained model scores the test rows twice with the same settings: without and with the later days.'''
+    model, mp_idx, readout_idx, saved = load_trained_gnn(cfg, name, graphs, col_sets, node_dim, r)
+    test = graphs['test']
+    row = {'run': name, 'seed': cfg['seed'], 'threshold': saved['threshold']}
+    table = pd.DataFrame({'edge_id': test.eval_mask.nonzero().squeeze(1).numpy()})
+    with_later_days = data.add_later_days(test, cfg['paths']['data'])[0]
+    for key, column, graph in (('test', 'prob', test), ('test_later_days', 'prob_later_days', with_later_days)):
+        data.set_seed(cfg['seed'])
+        y, prob, positions = gnn_train.predict(model, *gnn_train.make_loader(graph, False, mp_idx, readout_idx, r))
+        row.update({f'{key}_{m}': v for m, v in metrics.compute_metrics(y, prob, saved['threshold']).items()})
+        table.loc[positions, 'y'], table.loc[positions, column] = y, prob
+    row.update({f'saved_test_{m}': saved[f'test_{m}'] for m in metrics.METRICS})
+    table.astype({'y': int}).to_csv(f'{out_dir}/predictions.csv', index=False)
+    results.write_json_atomic(f'{out_dir}/results.json', row)
+    print(pd.DataFrame({k: {m: row[f'{k}_{m}'] for m in metrics.METRICS} for k in ('saved_test', 'test', 'test_later_days')}).round(4))
+
+
+def explain_attempts(cfg, name, out_dir, graphs, col_sets, node_dim):
+    '''Test transactions of laundering attempts, explained: Shapley values of the LightGBM final, or GNNExplainer
+    for a trained GNN with the later days in the graph.'''
+    test, seed = graphs['test'], cfg['seed']
+    rows, attempts = explain.attempt_rows(cfg['paths']['data'], test)
+    rows.to_csv(f'{out_dir}/explained.csv', index=False)
+    if cfg['model']['kind'] == 'tabular':
+        X, y, _ = data.load_matrix(graphs)
+        booster = f"{results.run_root(cfg['paths']['outputs'], 'final', 'lightgbm', name)}/seed-{seed}/final.txt"
+        values = explain.shap_lightgbm(booster, X, y, test, rows, seed)
+        np.savez_compressed(f'{out_dir}/shap_values.npz', **values)
+        done = {'explained': len(rows), 'licit_reference': explain.N_LICIT, 'base_value': float(values['base_value'])}
+    else:
+        r = recipe_of(cfg['hyperparameters'])
+        model, mp_idx, readout_idx, _ = load_trained_gnn(cfg, name, graphs, col_sets, node_dim, r)
+        graph, later_labels = data.add_later_days(test, cfg['paths']['data'])
+        n_train, n_val = (len(graphs[split].y) for split in ('train', 'val'))   # a snapshot labels its own window only
+        labels = torch.cat([graphs['train'].y, graphs['val'].y[n_train:], test.y[n_val:], later_labels]).numpy()
+        weights, summary = explain.gnnexplainer(model, graph, labels, rows, attempts, mp_idx, readout_idx, r, seed)
+        weights.to_csv(f'{out_dir}/edge_weights.csv', index=False)
+        summary.to_csv(f'{out_dir}/summary.csv', index=False)
+        done = {'explained': len(rows), **summary[['prob', 'weight_share_same_attempt', 'weight_share_later_days']].mean().to_dict()}
+    results.write_json_atomic(f'{out_dir}/results.json', dict(run=name, seed=seed, **done))
+    print(done)
+
+
 # ---------------------------------------------------------------- tabular modes (lightgbm | mlp)
 
 def tabular_inputs(cfg, graphs):
@@ -147,12 +207,15 @@ def train_lightgbm(cfg, name, out_dir, graphs, col_sets):
     results.save_run(out_dir, row, hp)
 
 
-def final_tabular(cfg, name, out_dir, graphs, frozen):
+def final_tabular(cfg, name, out_dir, graphs, col_sets, frozen):
     '''Refit the frozen winner on train + val for its frozen rounds / epochs, score every split once at the frozen
-    threshold; results.json last.'''
-    hp, op, seed = cfg['hyperparameters'], cfg['model']['name'], cfg['seed']
+    threshold; results.json last. A readout other than full keeps its edge columns and the node columns of both ends.'''
+    hp, op, seed, readout = cfg['hyperparameters'], cfg['model']['name'], cfg['seed'], cfg['feature_config']['readout']
     params, stop, threshold = frozen['params'], frozen['best_epoch'], frozen['threshold']
     X, y, rows = tabular_inputs(cfg, graphs)
+    if readout != 'full':
+        X = X[:, col_sets[readout] + list(range(len(col_sets['full']), X.shape[1]))]
+        print(f'readout {readout}: {X.shape[1]} columns')
     if op == 'lightgbm':
         booster, history = lgb_train.fit_final_booster(params, hp, X, y, rows, stop, seed)
         prob, n_params = lgb_model.predict_booster(booster, X), stop
@@ -167,7 +230,7 @@ def final_tabular(cfg, name, out_dir, graphs, frozen):
     results.save_predictions(out_dir, graphs, preds, threshold)
     results.plot_curves(history, f'{name} seed {seed} (train+val refit)', f'{out_dir}/curves.png',
                         test=(preds['test']['y'], preds['test']['prob'], scores['test']['pr_auc']))
-    row = results.result_row(name, dict(cfg, feature_config={'mp': 'none', 'readout': 'full'}), stop, threshold, n_params, 0, scores)
+    row = results.result_row(name, dict(cfg, feature_config={'mp': 'none', 'readout': readout}), stop, threshold, n_params, 0, scores)
     row.update(mp_direction='none', phase='retrain', trained_on='train+val', stop_epoch=stop, val_seen=True)
     results.save_run(out_dir, row, dict(hp, point=params), {'trial_id': frozen['trial']})
     results.save_seed_summary(os.path.dirname(out_dir), results.finished_seeds(os.path.dirname(out_dir)))
@@ -256,14 +319,17 @@ def main(cfg):
         return check(cfg)
     hp, model, mode = cfg['hyperparameters'], cfg['model'], cfg['mode']
     assert hp['for'] == (model['name'] if model['kind'] == 'tabular' else 'gnn'), f"hyperparameters for {hp['for']}, model {model['name']}: lightgbm and mlp run as tuning=<model>/search and tuning=<model>/final"
-    assert mode == 'train' or 'search' in hp, f"mode {mode} needs hyperparameters={hp['for']}/space"
+    later_days = mode in ('rescore', 'explain')
+    assert mode == 'train' or later_days or 'search' in hp, f"mode {mode} needs hyperparameters={hp['for']}/space"
+    assert not later_days or model['kind'] == 'gnn' or (mode == 'explain' and model['name'] == 'lightgbm'), \
+        'mode rescore: a trained GNN; mode explain: a trained GNN, or tuning=lightgbm/final mode=explain'
     assert cfg['setting'] == 'inductive' or (cfg['setting'] == 'transductive' and model['kind'] == 'gnn' and mode == 'train'
                                              and cfg['node_encoding'] == 'none'), \
         'setting=transductive runs a GNN in mode train without a node encoding; every other run is setting=inductive'
     if model['kind'] == 'tabular':
         assert mode != 'train' or 'params' in hp, f"mode train needs fixed values (hyperparameters=lightgbm/fixed); a search runs as tuning={model['name']}/search, then tuning={model['name']}/final"
         assert cfg['node_encoding'] == 'none', 'the tabular models use the 6 entity one-hots only'
-        name = f"{model['name']}_readout-{cfg['feature_config']['readout'] if mode == 'train' else 'full'}"
+        name = f"{model['name']}_readout-{'full' if mode == 'tune' else cfg['feature_config']['readout']}"
     else:
         name = results.run_name(model['name'], cfg['feature_config'], hp, cfg['node_encoding'], cfg['gfp_sheet'], cfg['setting'])
         if model.get('local', 'gin') != 'gin':
@@ -285,17 +351,22 @@ def main(cfg):
         if hp['port_numbers']:
             data.add_port_numbers(graphs, col_sets)
 
+    if mode == 'rescore':
+        return rescore_gnn(cfg, name, out_dir, graphs, col_sets, node_dim, recipe_of(hp))
+    if mode == 'explain':
+        return explain_attempts(cfg, name, out_dir, graphs, col_sets, node_dim)
     if mode == 'train' and model['kind'] == 'tabular':
         return train_lightgbm(cfg, name, out_dir, graphs, col_sets)
     if mode == 'train':
         return train_gnn(cfg, name, out_dir, graphs, col_sets, node_dim, recipe_of(hp))
     if mode == 'tune':
         return search(cfg, out_dir, graphs, col_sets, node_dim)
-    recipe_path = f"{results.run_root(cfg['paths']['outputs'], 'tune', model['name'], name)}/recipe.json"
+    search_name = name if model['kind'] == 'gnn' else f"{model['name']}_readout-full"   # one tabular search, on every column
+    recipe_path = f"{results.run_root(cfg['paths']['outputs'], 'tune', model['name'], search_name)}/recipe.json"
     assert os.path.exists(recipe_path), f'{recipe_path} not found: run the search first'
     frozen = json.load(open(recipe_path))
     if model['kind'] == 'tabular':
-        final_tabular(cfg, name, out_dir, graphs, frozen)
+        final_tabular(cfg, name, out_dir, graphs, col_sets, frozen)
     else:
         final_gnn(cfg, name, out_dir, graphs, col_sets, node_dim, frozen)
 

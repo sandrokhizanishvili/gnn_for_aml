@@ -10,7 +10,7 @@ defaults:
   - machine: local
   - tuning: null
 
-mode: train             # train | tune | final | check
+mode: train             # train | tune | final | check | rescore | explain
 seed: 42
 setting: inductive      # inductive | transductive (message passing over all edges in every split)
 worker: 0              # tune only: several workers can share one study, each with its own number

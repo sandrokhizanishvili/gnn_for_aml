@@ -21,6 +21,6 @@ ego_ids: false          # one node column: 1 for the two accounts of every seed 
 readout_layers: 2
 readout_width: 1.0
 lr_schedule: cosine     # cosine | constant
-num_workers: 0
-mixed_precision: false  # true = forward pass in 16-bit (torch.autocast); weights and loss stay 32-bit
+num_workers: 4          # processes that sample the neighbours
+mixed_precision: true   # true = forward pass in 16-bit (torch.autocast); weights and loss stay 32-bit
 select_metric: pr_auc   # validation metric that picks the best epoch: pr_auc | f1 (the Kaggle grid of the thesis used f1)

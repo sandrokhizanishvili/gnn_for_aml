@@ -3,10 +3,11 @@
     python prepare_data.py                    graphs (features, split, the three snapshots) -> rwpe -> gfp_tuned
     python prepare_data.py step=rwpe          one step; each step skips files that already exist
     python prepare_data.py dataset=elliptic   the Elliptic++ graphs, from its raw files in data/elliptic/raw
+    python prepare_data.py step=later_days    the transactions after the cutoff, for mode rescore / explain of run.py
 
 Writes under paths.data: train/val/test_graph.pt, feature_meta.json, rwpe/rwpe_k<k>_<split>.pt,
-gfp_variants/tuned.npy + tuned_cols.json. Same operations and order as the thesis notebooks, so the files come out
-identical.'''
+gfp_variants/tuned.npy + tuned_cols.json, later_days.pt. Same operations and order as the thesis notebooks, so the
+files come out identical.'''
 import json
 import os
 import subprocess
@@ -29,18 +30,25 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # ---------------------------------------------------------------- raw file, edge and node features
 
-def load_raw(cfg):
-    '''Transactions before the cutoff, time-sorted, with Amount_USD; the account -> node index map (first appearance).'''
+def load_raw(cfg, all_days=False):
+    '''Transactions before the cutoff, time-sorted, with Amount_USD; the account -> node index map (first appearance).
+    all_days: the later transactions too, their new accounts numbered last.'''
     edges = pd.read_csv(f"{cfg['raw']}/HI-Small_Trans.csv", names=RAW_COLS, header=0, low_memory=False)
     edges['Timestamp'] = pd.to_datetime(edges['Timestamp'])
-    edges = edges[edges['Timestamp'] < cfg['cutoff']].sort_values('Timestamp', kind='stable').reset_index(drop=True)
+    if not all_days:
+        edges = edges[edges['Timestamp'] < cfg['cutoff']]
+    edges = edges.sort_values('Timestamp', kind='stable').reset_index(drop=True)
     fx = pd.read_csv(os.path.join(HERE, cfg['fx_rates']), float_precision='round_trip')   # the default parser is 1 bit off
     fx = fx.set_index(['currency', 'date'])['rate']
     key = pd.MultiIndex.from_arrays([edges['Payment Currency'], edges['Timestamp'].dt.strftime('%Y-%m-%d')])
-    edges['Amount_USD'] = edges['Amount Paid'] * fx.reindex(key).fillna(1.0).to_numpy()   # USD rows: 1.0
+    rate = fx.reindex(key)
+    assert rate.notna().all(), f"{cfg['fx_rates']} has no rate for a (currency, date) of the transactions"
+    edges['Amount_USD'] = edges['Amount Paid'] * rate.to_numpy()
     edges = edges.drop(columns=['Amount Received', 'Receiving Currency', 'Amount Paid', 'Payment Currency'])
-    account_to_idx = {a: i for i, a in enumerate(pd.concat([edges['src_account'], edges['dst_account']]).unique())}
-    print(f"{len(edges):,} transactions before {cfg['cutoff']} | laundering {int(edges['label'].sum()):,} | accounts {len(account_to_idx):,}")
+    before = edges['Timestamp'] < cfg['cutoff']
+    accounts = pd.concat([edges[col][rows] for rows in (before, ~before) for col in ('src_account', 'dst_account')])
+    account_to_idx = {a: i for i, a in enumerate(accounts.unique())}
+    print(f"{len(edges):,} transactions ({int(before.sum()):,} before {cfg['cutoff']}) | laundering {int(edges['label'].sum()):,} | accounts {len(account_to_idx):,}")
     return edges, account_to_idx
 
 
@@ -239,6 +247,47 @@ def step_gfp_tuned(cfg, out):
     print(f'tuned sheet {sheet.shape} -> {out}/gfp_variants/')
 
 
+def step_later_days(cfg, out):
+    '''The transactions after the cutoff with the features of step_graphs, their new accounts and the laundering
+    attempts of the patterns file -> later_days.pt. The rows before the cutoff must come out as in test_graph.pt.'''
+    old, meta = torch.load(f'{out}/test_graph.pt', weights_only=False), json.load(open(f'{out}/feature_meta.json'))
+    t1, n_old, batch = meta['split_rows']['train'], meta['split_rows']['test'], cfg['gfp']['batch']
+    edges, account_to_idx = load_raw(cfg, all_days=True)
+    base = baseline_features(edges, t1, cfg['bank_risk_m'])
+    src, dst, seconds = node_ids_and_seconds(edges, account_to_idx)
+    gfp_cols = gfp_colnames(cfg['gfp']['default'])
+    gfp = run_gfp(cfg, src, dst, seconds, edges['Amount_USD'].to_numpy(), cfg['gfp']['default'], batch, out)
+    feats = pd.concat([base, pd.DataFrame(gfp, columns=gfp_cols)], axis=1).fillna(0).astype(np.float32)
+    feats[gfp_cols] = normalise_gfp_sheet(feats[gfp_cols].to_numpy(), gfp_cols, t1)   # fit on the train rows only
+    edge_index, edge_time = torch.tensor(np.stack([src, dst])), torch.tensor(seconds)
+    edge_attr, x = torch.tensor(feats.to_numpy(dtype=np.float32)), node_features(cfg, account_to_idx)[0]
+    whole = n_old - n_old % batch   # the last rows before the cutoff share their GFP batch with the first later rows
+    assert list(feats.columns) == meta['EDGE_FEAT_COLS'] and torch.equal(x[:old.num_nodes], old.x) \
+        and torch.equal(edge_index[:, :n_old], old.edge_index) and torch.equal(edge_time[:n_old], old.edge_time) \
+        and torch.equal(edge_attr[:n_old, :len(base.columns)], old.edge_attr[:, :len(base.columns)]) \
+        and torch.equal(edge_attr[:whole], old.edge_attr[:whole]), 'the rows before the cutoff differ from test_graph.pt'
+
+    # The patterns file: one block per attempt, one raw line per transaction.
+    lines = pd.Series(open(f"{cfg['raw']}/HI-Small_Trans.csv").read().splitlines()[1:])
+    lines = lines.iloc[np.argsort(lines.str[:16].to_numpy(), kind='stable')].reset_index(drop=True)   # the order of edges
+    edge_of = pd.Series(lines.index, index=lines.to_numpy())
+    edge_of = edge_of[~edge_of.index.duplicated()]
+    attempts, typologies = [], []
+    for text in open(f"{cfg['raw']}/HI-Small_Patterns.txt").read().splitlines():
+        if text.startswith('BEGIN'):
+            typologies.append(text.split(' - ')[1].split(':')[0])
+        elif text and not text.startswith('END'):
+            attempts.append((edge_of[text], len(typologies) - 1))
+    attempts = torch.tensor(attempts)
+    assert (edges['label'].to_numpy()[attempts[:, 0]] == 1).all(), 'a pattern line matched a transaction that is not laundering'
+    later = slice(n_old, len(edges))
+    torch.save({'x': x[old.num_nodes:].clone(), 'edge_index': edge_index[:, later].clone(), 'edge_attr': edge_attr[later].clone(),
+                'edge_time': edge_time[later].clone(), 'label': torch.tensor(edges['label'].to_numpy()[later]),
+                'attempts': attempts, 'typologies': typologies}, f'{out}/later_days.pt')
+    print(f"later days: {len(edges) - n_old:,} transactions (laundering {int(edges['label'][later].sum()):,}), "
+          f"{len(x) - old.num_nodes} new accounts, {len(typologies)} laundering attempts -> {out}/later_days.pt")
+
+
 @hydra.main(config_path='conf', config_name='prepare_data', version_base=None)
 def main(cfg):
     cfg = OmegaConf.to_container(cfg, resolve=True)
@@ -249,13 +298,13 @@ def main(cfg):
     if cfg['dataset']['name'] == 'elliptic':
         steps = ('graphs',)   # the Elliptic++ grid uses neither rwpe nor the tuned sheet
     done = {'graphs': f'{out}/test_graph.pt', 'rwpe': f"{out}/rwpe/rwpe_k{max(cfg['rwpe']['k'])}_test.pt",
-            'gfp_tuned': f'{out}/gfp_variants/tuned.npy'}
+            'gfp_tuned': f'{out}/gfp_variants/tuned.npy', 'later_days': f'{out}/later_days.pt'}
     for step in steps:
         if os.path.exists(done[step]):
             print(f'{step}: {done[step]} exists, skipping')
             continue
         print(f'=== {step} -> {out}', flush=True)
-        {'graphs': step_graphs, 'rwpe': step_rwpe, 'gfp_tuned': step_gfp_tuned}[step](cfg, out)
+        {'graphs': step_graphs, 'rwpe': step_rwpe, 'gfp_tuned': step_gfp_tuned, 'later_days': step_later_days}[step](cfg, out)
 
 
 if __name__ == '__main__':

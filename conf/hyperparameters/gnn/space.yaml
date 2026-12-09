@@ -7,6 +7,7 @@ defaults:
 epochs: 100
 lr_schedule: constant
 num_workers: 4
+mixed_precision: false
 self_loops: false            # GATv2 only: the graph has real self-loops, which add_self_loops would replace
 search:
   first_check: 4             # epochs before the pruner's first check (then 12, 36)

@@ -7,12 +7,12 @@ defaults:
   - dataset: hi_small
   - machine: local
 
-step: all                     # all | graphs | rwpe | gfp_tuned
+step: all                     # all | graphs | rwpe | gfp_tuned | later_days (only when named)
 raw: ${paths.data}/raw        # HI-Small_Trans.csv and HI-Small_accounts.csv
 cutoff: '2022-09-11'          # keep Timestamp < cutoff (the 10 "real" days; the 8 later days hold only pattern completions)
 split: [0.6, 0.8]             # temporal split: row fractions where train ends and val ends
 bank_risk_m: 200              # smoothing of the bank target encoding (train-label only; causal on the train rows)
-fx_rates: conf/fx_rates.csv   # (currency, date) -> USD rate used by the thesis (Yahoo Finance closes, Sep 2022);
+fx_rates: conf/fx_rates.csv   # (currency, date) -> USD rate used by the thesis (Yahoo Finance closes, 1-18 Sep 2022);
                               # frozen in the repo: a download would not reproduce the features, and Cineca is offline
 
 gfp:                          # IBM snapml GraphFeaturePreprocessor, streamed causally in batches (Altman et al. 2023)
