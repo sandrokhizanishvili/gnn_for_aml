@@ -3,6 +3,7 @@
     python run.py model=gin feature_config=c5                       one fixed-architecture run (mode train)
     python run.py -m model=gin,pna feature_config=c1,c2,c3          a multirun
     python run.py model=gin feature_config=c5 setting=transductive  the same run with all edges in message passing
+    python run.py model=gin feature_config=c5 setting=transductive later_days=true   the same + the days after the cutoff
     python run.py -m tuning=gnn/search machine=leonardo             the GNN search: 4 workers per (model, feature_config)
     python run.py -m tuning=gnn/final machine=leonardo              the 5-seed retrain of every frozen winner
     python run.py -m tuning=lightgbm/search                         the LightGBM search (one job; same with mlp)
@@ -319,19 +320,21 @@ def main(cfg):
         return check(cfg)
     hp, model, mode = cfg['hyperparameters'], cfg['model'], cfg['mode']
     assert hp['for'] == (model['name'] if model['kind'] == 'tabular' else 'gnn'), f"hyperparameters for {hp['for']}, model {model['name']}: lightgbm and mlp run as tuning=<model>/search and tuning=<model>/final"
-    later_days = mode in ('rescore', 'explain')
-    assert mode == 'train' or later_days or 'search' in hp, f"mode {mode} needs hyperparameters={hp['for']}/space"
-    assert not later_days or model['kind'] == 'gnn' or (mode == 'explain' and model['name'] == 'lightgbm'), \
+    later_days_mode = mode in ('rescore', 'explain')
+    assert mode == 'train' or later_days_mode or 'search' in hp, f"mode {mode} needs hyperparameters={hp['for']}/space"
+    assert not later_days_mode or model['kind'] == 'gnn' or (mode == 'explain' and model['name'] == 'lightgbm'), \
         'mode rescore: a trained GNN; mode explain: a trained GNN, or tuning=lightgbm/final mode=explain'
     assert cfg['setting'] == 'inductive' or (cfg['setting'] == 'transductive' and model['kind'] == 'gnn' and mode == 'train'
                                              and cfg['node_encoding'] == 'none'), \
         'setting=transductive runs a GNN in mode train without a node encoding; every other run is setting=inductive'
+    assert not cfg['later_days'] or cfg['setting'] == 'transductive', 'later_days=true needs setting=transductive'
     if model['kind'] == 'tabular':
         assert mode != 'train' or 'params' in hp, f"mode train needs fixed values (hyperparameters=lightgbm/fixed); a search runs as tuning={model['name']}/search, then tuning={model['name']}/final"
         assert cfg['node_encoding'] == 'none', 'the tabular models use the 6 entity one-hots only'
         name = f"{model['name']}_readout-{'full' if mode == 'tune' else cfg['feature_config']['readout']}"
     else:
-        name = results.run_name(model['name'], cfg['feature_config'], hp, cfg['node_encoding'], cfg['gfp_sheet'], cfg['setting'])
+        name = results.run_name(model['name'], cfg['feature_config'], hp, cfg['node_encoding'], cfg['gfp_sheet'], cfg['setting'],
+                                 cfg['later_days'])
         if model.get('local', 'gin') != 'gin':
             name += f"_local-{model['local']}"
     out_dir = results.run_dir(cfg, name)
@@ -345,7 +348,7 @@ def main(cfg):
     splits = ('train', 'val') if mode == 'tune' else data.SPLITS   # a search never reads the test snapshot
     graphs, col_sets, node_dim = data.load_graphs(cfg['paths']['data'], cfg['gfp_sheet'], splits)
     if cfg['setting'] == 'transductive':
-        data.use_whole_graph(graphs)
+        data.use_whole_graph(graphs, cfg['paths']['data'], cfg['later_days'])
     if model['kind'] == 'gnn':
         node_dim = data.set_node_encoding(graphs, cfg['node_encoding'], cfg['paths']['data'])
         if hp['port_numbers']:

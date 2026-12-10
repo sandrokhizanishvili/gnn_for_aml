@@ -51,8 +51,9 @@ repo inherits (fixed architecture, evaluation protocol, leakage rules, writing s
   (`pipeline/gnn/train.py`); the HI-Small graphs have no `tx_id` and must stay bit-identical.
 - **Two settings, one code path.** `setting=inductive` (default) uses the three growing graphs; `setting=transductive`
   gives every split all edges for message passing and keeps each split's scored edges and labels
-  (`use_whole_graph` in `pipeline/data.py`, built in memory at load time; run name suffix `_transductive`). It runs a
-  GNN in mode train only. A new split (random, by laundering attempt, by community) is a new decision, not a flag.
+  (`use_whole_graph` in `pipeline/data.py`, built in memory at load time; run name suffix `_transductive`).
+  `later_days=true` adds the later days (below) to that graph, never scored (run name suffix `_later-days`). It runs
+  a GNN in mode train only. A new split (random, by laundering attempt, by community) is a new decision, not a flag.
 - **Later days: neighbours only, nothing retrained.** `prepare_data.py step=later_days` writes `later_days.pt` (the
   1,108 transactions after the cutoff with the features of the graph files, the laundering attempts of the patterns
   file); `add_later_days` in `pipeline/data.py` appends them to the test graph in memory. `mode=rescore` (a trained

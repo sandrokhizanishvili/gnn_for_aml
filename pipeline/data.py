@@ -81,9 +81,11 @@ def make_trainval_graph(graphs):
                 eval_mask=torch.ones(n_all, dtype=torch.bool), num_nodes=val.num_nodes)
 
 
-def use_whole_graph(graphs):
-    '''Transductive setting: train and val get every edge of the test snapshot and keep their own scored edges and labels.'''
-    whole = graphs['test']
+def use_whole_graph(graphs, data_dir, later_days):
+    '''Transductive setting: every split gets every edge of the test snapshot (+ the later days, never scored) and keeps
+    its own scored edges and labels.'''
+    whole = add_later_days(graphs['test'], data_dir)[0] if later_days else graphs['test']
+    graphs['test'] = whole
     n_all = whole.edge_index.shape[1]
     for split in ('train', 'val'):
         own = graphs[split]

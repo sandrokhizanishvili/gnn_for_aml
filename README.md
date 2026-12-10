@@ -85,6 +85,7 @@ The result is in `outputs/train/gin/gin_mp-base_readout-full_dir-in/seed-42/resu
 | Grid (28 runs) | `python run.py -m GRID` | `outputs/train/<model>/` |
 | Grid on Elliptic++ | add `dataset=elliptic` | `outputs/elliptic/train/<model>/` |
 | Grid, transductive setting | add `setting=transductive` | `outputs/train/<model>/*_transductive/` |
+| Grid, transductive with the later days | add `setting=transductive later_days=true` | `outputs/train/<model>/*_transductive_later-days/` |
 | Grid, five seeds | add `seed=42,43,44,45,46` | `outputs/train/<model>/<run>/seed-<s>/` |
 | Node encoding (8 runs) | `python run.py -m model=gin,pna,gat,transformer feature_config=c4,c5 node_encoding=rwpe16` | `outputs/train/<model>/*_enc-rwpe16/` |
 | Tuned GFP (8 runs) | the same with `gfp_sheet=tuned` instead | `outputs/train/<model>/*_gfp-tuned/` |
@@ -160,7 +161,7 @@ A notebook runs commands or shows results; it holds no pipeline logic. All are i
 |---|---|---|
 | `gnn_fixed_architecture_runs.ipynb` | one operator (`MODEL`) on c1..c7 | |
 | `gnn_fixed_architecture_elliptic_runs.ipynb` | the same on Elliptic++ | input: a dataset with the files of `data/elliptic/` (name in `conf/dataset/elliptic.yaml`) |
-| `gnn_transductive_runs.ipynb` | the same with `setting=transductive` | records the time per epoch and the GPU memory |
+| `gnn_transductive_runs.ipynb` | the same with `setting=transductive`; `LATER_DAYS` adds `later_days=true` | records the time per epoch and the GPU memory; also needs `hi-small-later-days` |
 | `gnn_parameter_matched_runs.ipynb` | the same with a larger `hidden` (GIN, GATv2 304; Transformer 236), so the operator has PNA's parameter count within 4.1% | its `results_small.zip` adds `_h-<hidden>` to the run folders; the runs keep the fixed-architecture names |
 | `gnn_node_encoding_runs.ipynb` | four operators on c4, c5 with `node_encoding=rwpe16` | also needs `hi-small-rwpe` |
 | `gnn_tuned_gfp_runs.ipynb` | four operators on c4, c5 with `gfp_sheet=tuned` | also needs `hi-small-gfp-tuned` |
@@ -200,7 +201,7 @@ The notebooks of runs made without the speed settings pass the old values (`SPEE
 | `outputs/logs/<timestamp>/` | overrides of one launch; on Cineca also the job logs |
 
 - **Run name:** `<model>_mp-<mp>_readout-<readout>_dir-in`. Added when used: `_enc-rwpe16`, `_gfp-tuned`, `_ports`,
-  `_ego`, `_transductive`; reverse message passing turns `_dir-in` into `_dir-both`. LightGBM and MLP:
+  `_ego`, `_transductive`, `_later-days`; reverse message passing turns `_dir-in` into `_dir-both`. LightGBM and MLP:
   `<model>_readout-<readout>`.
 - **`results.json`:** seven metrics on train, validation and test (F1, precision, recall, PR-AUC, ROC-AUC, precision
   and recall in the top 5%), the threshold, the best epoch and the hyperparameters. In `rescore/`: the test metrics
@@ -230,14 +231,16 @@ The notebooks of runs made without the speed settings pass the old values (`SPEE
 
 **Inductive and transductive setting** (`setting`, default `inductive`)
 
-| Edges in message passing | `inductive` | `transductive` |
-|---|---|---|
-| Training | the train edges | all edges |
-| Validation | the train and validation edges | all edges |
-| Test | all edges | all edges |
+| Edges in message passing | `inductive` | `transductive` | `transductive`, `later_days=true` |
+|---|---|---|---|
+| Training | the train edges | all edges | all edges + the later days |
+| Validation | the train and validation edges | all edges | all edges + the later days |
+| Test | all edges | all edges | all edges + the later days |
 
-- The scored edges and the loss are the same 60 / 20 / 20 split in both settings. Labels are never model inputs.
+- The scored edges and the loss are the same 60 / 20 / 20 split in every setting. Labels are never model inputs.
+  The later days (11-18 Sep, `data/later_days.pt`) are never scored.
 - `setting=transductive` runs a GNN in mode train, without a node encoding. Its graphs are built in memory.
+  `later_days=true` needs `setting=transductive`.
 
 **Speed settings** (on by default in mode train, rescore and explain)
 
