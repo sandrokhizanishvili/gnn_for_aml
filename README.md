@@ -87,7 +87,7 @@ The result is in `outputs/train/gin/gin_mp-base_readout-full_dir-in/seed-42/resu
 | Grid, transductive setting | add `setting=transductive` | `outputs/train/<model>/*_transductive/` |
 | Grid, transductive with the later days | add `setting=transductive later_days=true` | `outputs/train/<model>/*_transductive_later-days/` |
 | Grid, the same with a random split of the transactions | add `setting=transductive later_days=true split=random_transactions` | `outputs/train/<model>/*_split-random-transactions/` |
-| GNNExplainer for a random-split run | `python run.py mode=explain setting=transductive later_days=true split=random_transactions model=pna feature_config=c2` | `outputs/explain/pna/` |
+| GNNExplainer for a transductive run | its command with `mode=explain`, e.g. `python run.py -m mode=explain setting=transductive later_days=false,true model=pna,gin feature_config=c2` | `outputs/explain/<model>/` |
 | Grid, five seeds | add `seed=42,43,44,45,46` | `outputs/train/<model>/<run>/seed-<s>/` |
 | Node encoding (8 runs) | `python run.py -m model=gin,pna,gat,transformer feature_config=c4,c5 node_encoding=rwpe16` | `outputs/train/<model>/*_enc-rwpe16/` |
 | Tuned GFP (8 runs) | the same with `gfp_sheet=tuned` instead | `outputs/train/<model>/*_gfp-tuned/` |
@@ -155,7 +155,8 @@ tar -czf results_predictions.tar.gz $(find outputs/final -name predictions.csv)
 
 ## Notebooks
 
-A notebook runs commands or shows results; it holds no pipeline logic. All are in `notebooks/`.
+A notebook runs commands or shows results; it holds no pipeline logic. All are in `notebooks/`; `notebooks/README.md` says
+what each one holds and what it is for.
 
 **Kaggle GPU runs**
 
@@ -163,12 +164,13 @@ A notebook runs commands or shows results; it holds no pipeline logic. All are i
 |---|---|---|
 | `gnn_fixed_architecture_runs.ipynb` | one operator (`MODEL`) on c1..c7 | |
 | `gnn_fixed_architecture_elliptic_runs.ipynb` | the same on Elliptic++ | input: a dataset with the files of `data/elliptic/` (name in `conf/dataset/elliptic.yaml`) |
-| `gnn_transductive_runs.ipynb` | the same with `setting=transductive`; `LATER_DAYS` adds `later_days=true`, `SPLIT` sets `split`, `EXPLAIN` runs `mode=explain` for one configuration | records the time per epoch and the GPU memory; also needs `hi-small-later-days` |
+| `gnn_transductive_runs.ipynb` | the same with `setting=transductive`; `LATER_DAYS` adds `later_days=true`, `SPLIT` sets `split` | records the time per epoch and the GPU memory; also needs `hi-small-later-days` |
 | `gnn_parameter_matched_runs.ipynb` | the same with a larger `hidden` (GIN, GATv2 304; Transformer 236), so the operator has PNA's parameter count within 4.1% | its `results_small.zip` adds `_h-<hidden>` to the run folders; the runs keep the fixed-architecture names |
 | `gnn_node_encoding_runs.ipynb` | four operators on c4, c5 with `node_encoding=rwpe16` | also needs `hi-small-rwpe` |
 | `gnn_tuned_gfp_runs.ipynb` | four operators on c4, c5 with `gfp_sheet=tuned` | also needs `hi-small-gfp-tuned` |
 | `gnn_reverse_ports_ego_runs.ipynb` | one operator (`MODEL`) on c2, six runs: fixed architecture, each adaptation alone, reverse + ports, all three | writes to `outputs/reverse_ports_ego/`; records the GPU memory |
-| `gnn_later_days_runs.ipynb` | `mode=rescore` for the grid, `mode=explain` for PNA on c2 | also needs `hi-small-later-days` and `hi-small-grid-models` (the `best.pt` and `results.json` of the grid runs) |
+| `gnn_rescore_runs.ipynb` | `mode=rescore` for the grid: the test rows without and with the later days | also needs `hi-small-later-days` and `hi-small-grid-models` (the `best.pt` and `results.json` of the grid runs) |
+| `gnn_explain_runs.ipynb` | `mode=explain` (GNNExplainer) for trained runs, inductive or transductive (`RUNS`, `SETTING`) | also needs `hi-small-later-days` and a dataset of the trained models (`MODELS`): `hi-small-grid-models` or `hi-small-transductive-models` |
 | `mlp_runs.ipynb` | the MLP search, then its final | |
 | `first_transaction_explanations.ipynb` | which inputs make PNA (c2) and LightGBM catch the first transaction of a pattern | also needs `ealtman2019/ibm-transactions-for-anti-money-laundering-aml` and a dataset with PNA's `best.pt` + `results.json` and the LightGBM `final.txt` files |
 
@@ -186,10 +188,11 @@ The notebooks of runs made without the speed settings pass the old values (`SPEE
 | `lightgbm_elliptic_runs.ipynb` | LightGBM on Elliptic++ and its metrics |
 | `lone_and_chain_scores_elliptic.ipynb` | test scores of lone illicit transactions and of illicit chains, every Elliptic++ GNN run |
 | `first_last_inductive_transductive.ipynb` | test PR-AUC of the first and last transaction of a laundering attempt, inductive and transductive runs on c2 |
-| `later_days_results.ipynb` | scores without and with the later days, Shapley values, GNNExplainer weights |
+| `later_days_results.ipynb` | the later days. A, inductive: the trained grid scored without and with them, Shapley values, GNNExplainer weights and pictures. B, transductive: PNA and GIN (c2) trained without and with them, detection per typology, GNNExplainer weights and pictures |
 | `random_split_results.ipynb` | scores of the random-split grid, GNNExplainer weights by the split of the neighbour, pictures |
 
-`thesis_figures.mplstyle` is the matplotlib style of every thesis figure.
+`thesis_figures.mplstyle` is the matplotlib style of every thesis figure. `explanation_pictures.py` draws the GNNExplainer
+pictures of `later_days_results.ipynb` and `random_split_results.ipynb`.
 
 ## Outputs
 

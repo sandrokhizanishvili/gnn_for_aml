@@ -1,10 +1,10 @@
 # Results
 
-Test scores of every finished experiment in this repository. Data: IBM AML HI-Small, split in time 60 / 20 / 20
-(sections 1 to 7 and 9); Elliptic++ in section 8.
+Test scores of every finished experiment in this repository; their train and validation scores are in section 12.
+Data: IBM AML HI-Small, split in time 60 / 20 / 20 (sections 1 to 7 and 9 to 11); Elliptic++ in section 8.
 
 How to read the tables:
-- Every score is in percent, on the test split (61.3 means 0.613).
+- Every score is in percent (61.3 means 0.613), on the test split unless the table says otherwise.
 - F1, precision and recall use the threshold chosen on validation. PR-AUC needs no threshold.
 - Every GNN run is one run with seed 42. Two runs of the same model can differ by about 2 points, so smaller
   differences are not conclusive.
@@ -418,6 +418,457 @@ All four metrics:
 | c7 | GATv2 | 20.8 | 18.4 | 24.0 | 13.3 |
 | c7 | Transformer | 20.8 | 19.6 | 22.1 | 14.2 |
 | c7 | PNA | 33.0 | 35.0 | 31.2 | 27.8 |
+
+## 10. Later days in the test graph
+
+`outputs/rescore/<model>/<run>/seed-42/`, `outputs/explain/`. The trained models of section 2, not trained again,
+score the same test transactions with the 8 days after the cutoff (11-18 Sep: 1,108 transactions, 655 laundering)
+added to the test graph as neighbours. Each run scores the test set twice with the same settings, without and with
+the later days; "without" equals section 2 within 0.2 points. LightGBM is not scored again: its columns look back in
+time, so the later days cannot change its scores.
+
+Test PR-AUC with the later days, change against without in brackets:
+
+| Config | Message passing | Classifier | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|---|---|
+| c1 | none | base | 34.5 (+0.9) | 33.3 (+0.5) | 34.7 (+0.7) | 40.7 (+2.1) |
+| c2 | base | base | 46.9 (+5.1) | 40.2 (+0.7) | 56.7 (+1.9) | 59.1 (+1.1) |
+| c3 | none | base + GFP | 43.9 (−0.4) | 42.1 (+0.1) | 41.6 (+0.2) | 48.5 (+0.8) |
+| c4 | base + GFP | base + GFP | 51.5 (+2.3) | 46.1 (+0.4) | 58.6 (+1.0) | 59.4 (+1.1) |
+| c5 | base | base + GFP | 50.0 (+2.3) | 44.6 (+0.2) | 56.8 (+1.5) | 58.7 (+1.4) |
+| c6 | base | GFP | 42.6 (+2.7) | 33.2 (+1.3) | 51.4 (+0.7) | 55.7 (+0.9) |
+| c7 | none | GFP | 20.9 (+0.6) | 12.1 (+0.4) | 13.6 (+0.4) | 33.5 (+3.0) |
+
+- The later days raise test PR-AUC in 27 of 28 runs; mean change GIN +1.9, GATv2 +0.5, Transformer +0.9, PNA +1.5.
+  It falls in GIN c3 (−0.4).
+- The largest change is GIN c2 (+5.1). PNA c4 stays the best run: 59.4.
+- The change sits in the test transactions with an account that is active in the later days: 399 laundering and
+  5,062 licit transactions (PNA c2). 625 of their scores move by more than 0.01, against 106 of the other 1,009,987
+  (two steps from such an account, or another neighbour sample). Their laundering PR-AUC (against all licit) goes
+  from 81.1 to 85.2; the other 744 laundering transactions stay at 36.8 / 36.4.
+- Their licit transactions rise too: mean score 1.03% without, 2.11% with. In the later days almost every account is
+  a laundering account, so this run cannot tell apart "the model sees the rest of the attempt" from "the account is
+  still active after the cutoff".
+- The 245 explained transactions (the test transactions of the 73 attempts of two or more transactions that start
+  in the test window), PNA c2, PR-AUC against all licit test transactions:
+
+| Laundering transactions | Transactions | PR-AUC without | PR-AUC with | Caught without | Caught with |
+|---|---|---|---|---|---|
+| attempt ends after the cutoff | 220 | 77.4 | 82.8 | 82.3 | 88.2 |
+| attempt ends in the test window | 25 | 16.2 | 15.8 | 48.0 | 48.0 |
+| both (the 245 explained) | 245 | 75.3 | 80.0 | 78.8 | 84.1 |
+| other test laundering | 898 | 47.5 | 47.9 | 41.3 | 41.8 |
+| whole test set | 1,143 | 58.0 | 59.1 | 49.3 | 50.8 |
+
+"Caught" = share with a score at or above the run's threshold.
+
+**Explanations** (test transactions only)
+
+LightGBM final, seed 42, exact Shapley values (log-odds), mean absolute value over the 245 explained laundering
+transactions and 1,000 random licit test transactions:
+
+| Column | Laundering | Licit |
+|---|---|---|
+| PayFmt_ACH | 4.65 | 0.60 |
+| Dt_Src_Log | 1.35 | 0.28 |
+| Amount_Log | 1.20 | 0.20 |
+| source_ratio_out (GFP) | 0.84 | 0.29 |
+| Dt_Dst_Log | 0.60 | 0.10 |
+| dest_ratio_in (GFP) | 0.49 | 0.21 |
+| Is_Self_Loop | 0.42 | 0.23 |
+| source_avg_ts_in (GFP) | 0.27 | 0.02 |
+
+- Every explained laundering transaction is an ACH payment; the ACH column carries the largest values.
+- 3 of the 8 largest are GFP columns.
+
+PNA c2, GNNExplainer on the neighbourhood sampled for each explained transaction (with the later days):
+
+| Per explained transaction (mean) | Value |
+|---|---|
+| Neighbour edges | 178 |
+| of them in its own attempt | 3.9 |
+| of them in the later days | 7.4 |
+| Share of the total weight on its own attempt | 2.9% |
+| Share of the total weight on the later days | 6.1% |
+
+- Mean weight of one edge: own attempt 0.42, other laundering 0.37, licit 0.30.
+- Per typology: `notebooks/later_days_results.ipynb`, A4; pictures of the first and last transaction of 17
+  attempts: A5.
+
+All four metrics, with the later days:
+
+| Config | Operator | F1 | Precision | Recall | PR-AUC |
+|---|---|---|---|---|---|
+| c1 | GIN | 37.6 | 42.3 | 33.8 | 34.5 |
+| c1 | GATv2 | 38.9 | 51.4 | 31.3 | 33.3 |
+| c1 | Transformer | 36.0 | 35.8 | 36.2 | 34.7 |
+| c1 | PNA | 46.1 | 58.5 | 38.1 | 40.7 |
+| c2 | GIN | 52.7 | 74.4 | 40.8 | 46.9 |
+| c2 | GATv2 | 43.0 | 52.1 | 36.7 | 40.2 |
+| c2 | Transformer | 60.7 | 81.8 | 48.3 | 56.7 |
+| c2 | PNA | 62.2 | 80.1 | 50.8 | 59.1 |
+| c3 | GIN | 48.1 | 67.4 | 37.4 | 43.9 |
+| c3 | GATv2 | 46.8 | 59.5 | 38.6 | 42.1 |
+| c3 | Transformer | 45.1 | 52.8 | 39.4 | 41.6 |
+| c3 | PNA | 52.6 | 71.1 | 41.7 | 48.5 |
+| c4 | GIN | 55.3 | 76.1 | 43.4 | 51.5 |
+| c4 | GATv2 | 50.4 | 66.8 | 40.4 | 46.1 |
+| c4 | Transformer | 61.2 | 83.1 | 48.5 | 58.6 |
+| c4 | PNA | 62.2 | 76.8 | 52.2 | 59.4 |
+| c5 | GIN | 53.8 | 65.5 | 45.7 | 50.0 |
+| c5 | GATv2 | 49.5 | 66.2 | 39.5 | 44.6 |
+| c5 | Transformer | 60.6 | 75.8 | 50.5 | 56.8 |
+| c5 | PNA | 60.5 | 72.2 | 52.1 | 58.7 |
+| c6 | GIN | 47.9 | 58.6 | 40.5 | 42.6 |
+| c6 | GATv2 | 37.5 | 36.0 | 39.2 | 33.2 |
+| c6 | Transformer | 55.1 | 65.1 | 47.8 | 51.4 |
+| c6 | PNA | 58.5 | 68.3 | 51.1 | 55.7 |
+| c7 | GIN | 25.8 | 25.4 | 26.2 | 20.9 |
+| c7 | GATv2 | 18.7 | 15.5 | 23.4 | 12.1 |
+| c7 | Transformer | 19.8 | 16.2 | 25.4 | 13.6 |
+| c7 | PNA | 38.6 | 42.8 | 35.2 | 33.5 |
+
+## 11. Transductive with the later days
+
+`outputs/train/<model>/<run>_transductive_later-days/`. The grid of section 9 with the 8 days after the cutoff
+(11-18 Sep: 1,108 transactions, 655 laundering) added to the whole graph as neighbours, never scored. Every split
+scores the same edges with the same labels as in section 9; only the edges message passing sees change. Same speed
+settings as section 9.
+
+Test PR-AUC, change against section 9 in brackets:
+
+| Config | Message passing | Classifier | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|---|---|
+| c1 | none | base | 40.0 (+0.1) | 34.2 (0.0) | 35.0 (+1.0) | 42.1 (+0.3) |
+| c2 | base | base | 50.9 (+3.5) | 41.1 (+1.3) | 56.6 (+1.7) | 57.8 (+1.7) |
+| c3 | none | base + GFP | 44.8 (−1.5) | 42.2 (0.0) | 41.5 (+0.2) | 43.2 (−2.2) |
+| c4 | base + GFP | base + GFP | 53.7 (+2.9) | 47.0 (+0.6) | 56.8 (+1.1) | 58.0 (+1.4) |
+| c5 | base | base + GFP | 54.5 (+2.2) | 46.3 (+0.1) | 57.8 (+1.6) | 59.1 (+2.8) |
+| c6 | base | GFP | 46.8 (+2.3) | 32.5 (−0.8) | 52.8 (+0.7) | 55.6 (+2.0) |
+| c7 | none | GFP | 23.6 (−0.9) | 13.1 (−0.2) | 14.8 (+0.7) | 28.7 (+0.9) |
+
+- Test PR-AUC rises in 22 of 28 runs; mean change GIN +1.2, GATv2 +0.1, Transformer +1.0, PNA +1.0. Validation
+  PR-AUC changes by at most 0.3 on average (GIN −0.1, GATv2 +0.1, Transformer +0.2, PNA +0.3).
+- The gain needs edge columns in message passing. On c2, c4, c5 and c6 the mean change is GIN +2.7, GATv2 +0.3,
+  Transformer +1.3, PNA +2.0. On c1, c3 and c7 (no edge columns in message passing) the changes (−2.2 to +1.0) are
+  within the seed noise.
+- The change sits in the test transactions with an account that is active in the later days: 399 laundering and
+  5,062 licit (from `predictions.csv`). On c2 their laundering PR-AUC (against all licit) goes from 65.0 to 75.9
+  (GIN), 56.6 to 59.9 (GATv2), 77.4 to 81.9 (Transformer), 78.7 to 83.1 (PNA). The other 744 laundering
+  transactions stay within 0.8.
+- Their licit transactions rise too (c2 mean score: GIN 0.99% to 1.55%, PNA 0.82% to 1.49%). As in section 10, these
+  runs cannot tell apart "the model sees the rest of the attempt" from "the account is still active after the cutoff".
+- The best run is PNA c5 (59.1), 0.7 above the best run of section 2 (PNA c4, 58.4): within the seed noise.
+
+All four metrics:
+
+| Config | Operator | F1 | Precision | Recall | PR-AUC |
+|---|---|---|---|---|---|
+| c1 | GIN | 45.3 | 64.2 | 35.0 | 40.0 |
+| c1 | GATv2 | 39.8 | 55.3 | 31.1 | 34.2 |
+| c1 | Transformer | 36.6 | 36.2 | 37.1 | 35.0 |
+| c1 | PNA | 43.9 | 48.8 | 39.9 | 42.1 |
+| c2 | GIN | 55.8 | 79.1 | 43.0 | 50.9 |
+| c2 | GATv2 | 44.6 | 52.8 | 38.6 | 41.1 |
+| c2 | Transformer | 60.1 | 77.7 | 49.0 | 56.6 |
+| c2 | PNA | 61.2 | 88.0 | 46.9 | 57.8 |
+| c3 | GIN | 47.7 | 57.6 | 40.8 | 44.8 |
+| c3 | GATv2 | 47.0 | 59.8 | 38.7 | 42.2 |
+| c3 | Transformer | 45.7 | 56.4 | 38.4 | 41.5 |
+| c3 | PNA | 47.0 | 68.1 | 35.9 | 43.2 |
+| c4 | GIN | 56.5 | 74.2 | 45.6 | 53.7 |
+| c4 | GATv2 | 50.8 | 69.7 | 40.0 | 47.0 |
+| c4 | Transformer | 59.9 | 75.2 | 49.7 | 56.8 |
+| c4 | PNA | 62.0 | 79.9 | 50.6 | 58.0 |
+| c5 | GIN | 57.8 | 78.1 | 45.8 | 54.5 |
+| c5 | GATv2 | 50.3 | 66.1 | 40.6 | 46.3 |
+| c5 | Transformer | 62.0 | 82.2 | 49.8 | 57.8 |
+| c5 | PNA | 62.3 | 83.2 | 49.8 | 59.1 |
+| c6 | GIN | 50.5 | 60.8 | 43.2 | 46.8 |
+| c6 | GATv2 | 38.0 | 36.9 | 39.2 | 32.5 |
+| c6 | Transformer | 56.8 | 76.5 | 45.2 | 52.8 |
+| c6 | PNA | 59.4 | 77.9 | 48.0 | 55.6 |
+| c7 | GIN | 29.2 | 31.9 | 26.9 | 23.6 |
+| c7 | GATv2 | 21.6 | 21.7 | 21.5 | 13.1 |
+| c7 | Transformer | 22.1 | 21.0 | 23.4 | 14.8 |
+| c7 | PNA | 31.5 | 30.7 | 32.3 | 28.7 |
+
+## 12. Train and validation scores
+
+The runs of the test tables above, read from the same `results.json` files. In the grids each cell is
+train / validation.
+
+- The best epoch and the threshold were chosen on validation, so validation scores are slightly optimistic. Test
+  is the score to compare.
+- On HI-Small, validation and test hold more laundering (0.107% and 0.113% of transactions) than train (0.075%), so
+  precision and PR-AUC can be higher on validation than on train.
+- Section 10 has no rows: it trains nothing and uses the models of section 2.
+
+### Section 1: baselines without a graph
+
+The final retrain fits train + validation, so here both splits are training data. Mean ± standard deviation over
+the five seeds.
+
+| Model | Split | F1 | Precision | Recall | PR-AUC |
+|---|---|---|---|---|---|
+| LightGBM | train | 61.1 ± 0.4 | 84.8 ± 1.0 | 47.8 ± 0.3 | 61.7 ± 0.3 |
+| | validation | 70.0 ± 0.6 | 85.5 ± 0.9 | 59.2 ± 0.5 | 70.5 ± 0.1 |
+| MLP | train | 52.7 ± 0.5 | 70.5 ± 3.8 | 42.1 ± 0.7 | 48.6 ± 0.2 |
+| | validation | 62.2 ± 1.0 | 73.5 ± 3.7 | 54.0 ± 0.7 | 60.3 ± 0.5 |
+
+Held-out validation, from the search winner trained on train only (`outputs/tuning/<model>/recipe.json`): LightGBM
+PR-AUC 55.5, F1 59.7; MLP PR-AUC 48.1, F1 54.6. The search kept no other validation metric.
+
+LightGBM on fewer columns (seed 42, the same retrain on train + validation):
+
+| Columns | F1 | Precision | Recall | PR-AUC |
+|---|---|---|---|---|
+| Baseline (20) | 50.5 / 58.8 | 69.2 / 72.9 | 39.7 / 49.3 | 48.0 / 58.7 |
+| GFP (61) | 42.1 / 51.5 | 68.9 / 69.8 | 30.3 / 40.9 | 39.0 / 46.7 |
+| Baseline + GFP (81) | 60.8 / 70.4 | 84.6 / 86.2 | 47.5 / 59.4 | 61.6 / 70.4 |
+
+### Section 2: fixed-architecture grid
+
+| Config | Operator | F1 | Precision | Recall | PR-AUC |
+|---|---|---|---|---|---|
+| c1 | GIN | 42.2 / 43.5 | 48.2 / 64.0 | 37.6 / 33.0 | 38.4 / 37.6 |
+| c1 | GATv2 | 33.9 / 43.1 | 35.8 / 59.7 | 32.1 / 33.7 | 29.9 / 35.3 |
+| c1 | Transformer | 29.2 / 42.4 | 24.6 / 52.0 | 36.0 / 35.8 | 30.0 / 34.7 |
+| c1 | PNA | 46.8 / 48.7 | 59.3 / 77.3 | 38.6 / 35.6 | 40.8 / 39.9 |
+| c2 | GIN | 57.8 / 55.8 | 77.8 / 86.9 | 46.0 / 41.1 | 53.3 / 49.5 |
+| c2 | GATv2 | 39.5 / 50.6 | 40.3 / 70.2 | 38.7 / 39.6 | 38.0 / 45.2 |
+| c2 | Transformer | 57.6 / 62.1 | 76.4 / 86.2 | 46.3 / 48.5 | 53.9 / 56.1 |
+| c2 | PNA | 58.3 / 64.9 | 79.9 / 87.6 | 45.9 / 51.6 | 54.2 / 61.2 |
+| c3 | GIN | 46.2 / 55.1 | 61.3 / 81.9 | 37.1 / 41.5 | 41.5 / 48.9 |
+| c3 | GATv2 | 44.6 / 51.6 | 52.9 / 65.8 | 38.6 / 42.4 | 38.8 / 45.1 |
+| c3 | Transformer | 43.6 / 51.1 | 51.0 / 63.5 | 38.0 / 42.7 | 38.0 / 44.3 |
+| c3 | PNA | 50.4 / 58.1 | 67.4 / 83.0 | 40.2 / 44.6 | 44.5 / 51.5 |
+| c4 | GIN | 57.5 / 61.0 | 78.1 / 86.7 | 45.5 / 47.0 | 55.0 / 55.5 |
+| c4 | GATv2 | 50.2 / 56.9 | 62.4 / 78.6 | 42.0 / 44.5 | 46.7 / 51.0 |
+| c4 | Transformer | 59.4 / 64.5 | 81.5 / 89.5 | 46.8 / 50.5 | 58.8 / 59.2 |
+| c4 | PNA | 59.7 / 64.8 | 77.1 / 82.6 | 48.8 / 53.2 | 59.6 / 61.3 |
+| c5 | GIN | 56.8 / 60.7 | 72.4 / 81.7 | 46.8 / 48.2 | 53.6 / 56.0 |
+| c5 | GATv2 | 46.8 / 54.7 | 61.4 / 76.8 | 37.9 / 42.5 | 41.9 / 49.6 |
+| c5 | Transformer | 56.5 / 62.5 | 73.8 / 82.1 | 45.8 / 50.5 | 54.4 / 57.8 |
+| c5 | PNA | 58.9 / 64.8 | 77.2 / 81.8 | 47.6 / 53.7 | 57.5 / 61.3 |
+| c6 | GIN | 53.1 / 52.7 | 77.9 / 74.0 | 40.3 / 40.9 | 49.8 / 46.2 |
+| c6 | GATv2 | 39.2 / 42.7 | 56.7 / 49.8 | 30.0 / 37.3 | 31.5 / 33.4 |
+| c6 | Transformer | 53.4 / 57.2 | 74.7 / 74.1 | 41.6 / 46.6 | 50.2 / 51.7 |
+| c6 | PNA | 58.7 / 61.5 | 82.8 / 76.7 | 45.5 / 51.3 | 56.3 / 58.3 |
+| c7 | GIN | 27.2 / 32.2 | 61.3 / 43.1 | 17.5 / 25.7 | 23.7 / 23.8 |
+| c7 | GATv2 | 21.9 / 25.0 | 33.8 / 27.9 | 16.2 / 22.6 | 14.1 / 16.3 |
+| c7 | Transformer | 22.4 / 24.9 | 31.3 / 26.5 | 17.4 / 23.6 | 14.6 / 17.0 |
+| c7 | PNA | 32.7 / 41.1 | 73.9 / 59.5 | 21.0 / 31.4 | 29.4 / 33.6 |
+
+### Section 3: parameter-matched grid
+
+| Config | Operator | F1 | Precision | Recall | PR-AUC |
+|---|---|---|---|---|---|
+| c1 | GIN (304) | 40.8 / 46.6 | 44.9 / 62.1 | 37.4 / 37.2 | 36.7 / 39.1 |
+| c1 | GATv2 (304) | 36.1 / 45.9 | 39.3 / 67.6 | 33.4 / 34.8 | 32.6 / 38.2 |
+| c1 | Transformer (236) | 36.0 / 41.9 | 46.8 / 64.5 | 29.3 / 31.1 | 30.1 / 34.5 |
+| c2 | GIN (304) | 55.0 / 59.4 | 67.5 / 82.0 | 46.4 / 46.6 | 52.2 / 53.2 |
+| c2 | GATv2 (304) | 40.2 / 51.5 | 37.9 / 68.2 | 42.7 / 41.4 | 40.1 / 45.6 |
+| c2 | Transformer (236) | 55.7 / 61.5 | 70.1 / 83.4 | 46.2 / 48.7 | 53.5 / 55.3 |
+| c3 | GIN (304) | 47.0 / 54.3 | 55.9 / 74.6 | 40.5 / 42.7 | 43.7 / 49.1 |
+| c3 | GATv2 (304) | 45.7 / 52.4 | 57.7 / 70.6 | 37.8 / 41.6 | 39.9 / 46.4 |
+| c3 | Transformer (236) | 45.0 / 52.0 | 60.6 / 72.0 | 35.8 / 40.7 | 38.9 / 45.3 |
+| c4 | GIN (304) | 58.4 / 61.7 | 69.6 / 81.8 | 50.2 / 49.5 | 57.9 / 56.8 |
+| c4 | GATv2 (304) | 52.9 / 56.9 | 65.4 / 79.1 | 44.4 / 44.5 | 49.2 / 51.5 |
+| c4 | Transformer (236) | 60.1 / 64.7 | 81.7 / 89.3 | 47.5 / 50.7 | 58.8 / 59.1 |
+| c5 | GIN (304) | 56.7 / 61.3 | 77.6 / 83.2 | 44.7 / 48.5 | 52.3 / 55.7 |
+| c5 | GATv2 (304) | 49.3 / 56.6 | 64.8 / 79.6 | 39.7 / 43.9 | 44.8 / 51.7 |
+| c5 | Transformer (236) | 59.0 / 63.4 | 79.4 / 85.8 | 46.9 / 50.3 | 57.1 / 58.0 |
+| c6 | GIN (304) | 53.2 / 54.2 | 74.6 / 66.0 | 41.4 / 46.0 | 49.8 / 49.1 |
+| c6 | GATv2 (304) | 41.7 / 46.0 | 61.5 / 55.6 | 31.6 / 39.3 | 34.1 / 37.5 |
+| c6 | Transformer (236) | 56.0 / 58.0 | 81.2 / 77.3 | 42.7 / 46.5 | 53.5 / 53.3 |
+| c7 | GIN (304) | 30.0 / 31.4 | 64.9 / 41.3 | 19.5 / 25.3 | 26.6 / 24.9 |
+| c7 | GATv2 (304) | 24.6 / 28.4 | 41.3 / 34.5 | 17.5 / 24.1 | 17.5 / 19.7 |
+| c7 | Transformer (236) | 25.0 / 26.7 | 42.0 / 35.5 | 17.8 / 21.4 | 17.2 / 18.9 |
+
+### Section 4: node encoding and tuned GFP
+
+| Config | Operator | Variant | F1 | Precision | Recall | PR-AUC |
+|---|---|---|---|---|---|---|
+| c4 | GIN | default | 57.5 / 61.0 | 78.1 / 86.7 | 45.5 / 47.0 | 55.0 / 55.5 |
+| c4 | GIN | rwpe16 | 57.4 / 59.7 | 75.6 / 85.8 | 46.2 / 45.7 | 55.6 / 54.6 |
+| c4 | GIN | tuned GFP | 57.4 / 59.8 | 72.7 / 85.8 | 47.4 / 45.9 | 55.1 / 52.8 |
+| c4 | GATv2 | default | 50.2 / 56.9 | 62.4 / 78.6 | 42.0 / 44.5 | 46.7 / 51.0 |
+| c4 | GATv2 | rwpe16 | 49.4 / 56.8 | 59.8 / 75.3 | 42.1 / 45.6 | 45.8 / 51.6 |
+| c4 | GATv2 | tuned GFP | 46.4 / 58.5 | 50.1 / 80.9 | 43.2 / 45.8 | 44.0 / 53.4 |
+| c4 | Transformer | default | 59.4 / 64.5 | 81.5 / 89.5 | 46.8 / 50.5 | 58.8 / 59.2 |
+| c4 | Transformer | rwpe16 | 58.6 / 63.0 | 82.8 / 88.1 | 45.4 / 49.1 | 56.4 / 58.4 |
+| c4 | Transformer | tuned GFP | 59.3 / 64.2 | 77.6 / 85.3 | 48.0 / 51.5 | 58.4 / 59.2 |
+| c4 | PNA | default | 59.7 / 64.8 | 77.1 / 82.6 | 48.8 / 53.2 | 59.6 / 61.3 |
+| c4 | PNA | rwpe16 | 60.8 / 63.9 | 84.2 / 86.9 | 47.6 / 50.5 | 60.5 / 59.6 |
+| c4 | PNA | tuned GFP | 58.6 / 65.3 | 78.7 / 85.7 | 46.7 / 52.7 | 56.0 / 60.0 |
+| c5 | GIN | default | 56.8 / 60.7 | 72.4 / 81.7 | 46.8 / 48.2 | 53.6 / 56.0 |
+| c5 | GIN | rwpe16 | 57.6 / 61.3 | 81.5 / 86.8 | 44.5 / 47.4 | 53.7 / 55.9 |
+| c5 | GIN | tuned GFP | 52.2 / 61.2 | 56.7 / 76.2 | 48.3 / 51.1 | 51.4 / 55.6 |
+| c5 | GATv2 | default | 46.8 / 54.7 | 61.4 / 76.8 | 37.9 / 42.5 | 41.9 / 49.6 |
+| c5 | GATv2 | rwpe16 | 49.0 / 56.9 | 63.6 / 77.6 | 39.8 / 44.9 | 43.6 / 51.4 |
+| c5 | GATv2 | tuned GFP | 46.2 / 59.8 | 50.9 / 78.9 | 42.2 / 48.2 | 44.1 / 53.7 |
+| c5 | Transformer | default | 56.5 / 62.5 | 73.8 / 82.1 | 45.8 / 50.5 | 54.4 / 57.8 |
+| c5 | Transformer | rwpe16 | 57.4 / 62.3 | 75.1 / 80.4 | 46.5 / 50.8 | 55.2 / 57.3 |
+| c5 | Transformer | tuned GFP | 58.0 / 63.5 | 79.5 / 86.2 | 45.7 / 50.3 | 55.1 / 59.0 |
+| c5 | PNA | default | 58.9 / 64.8 | 77.2 / 81.8 | 47.6 / 53.7 | 57.5 / 61.3 |
+| c5 | PNA | rwpe16 | 58.2 / 65.0 | 79.5 / 84.7 | 45.9 / 52.7 | 54.6 / 61.2 |
+| c5 | PNA | tuned GFP | 60.2 / 64.9 | 84.4 / 85.8 | 46.8 / 52.1 | 57.8 / 60.7 |
+
+### Section 5: reverse message passing, port numbers, ego IDs
+
+| Step | Operator | F1 | Precision | Recall | PR-AUC |
+|---|---|---|---|---|---|
+| 0 none | GIN | 55.5 / 56.8 | 72.4 / 84.1 | 45.0 / 42.9 | 50.5 / 51.6 |
+| 0 none | GATv2 | 40.4 / 50.4 | 42.6 / 75.5 | 38.5 / 37.8 | 37.9 / 44.3 |
+| 0 none | Transformer | 57.6 / 61.0 | 76.0 / 87.1 | 46.4 / 47.0 | 54.7 / 55.9 |
+| 0 none | PNA | 60.5 / 63.5 | 86.7 / 88.7 | 46.4 / 49.4 | 57.1 / 60.0 |
+| 1 port numbers | GIN | 55.3 / 58.4 | 70.5 / 81.6 | 45.5 / 45.5 | 49.9 / 51.5 |
+| 1 port numbers | GATv2 | 44.2 / 51.9 | 60.6 / 80.3 | 34.7 / 38.4 | 39.1 / 47.4 |
+| 1 port numbers | Transformer | 56.5 / 63.2 | 71.7 / 84.7 | 46.7 / 50.5 | 53.6 / 58.1 |
+| 1 port numbers | PNA | 58.4 / 65.0 | 84.1 / 88.3 | 44.8 / 51.5 | 54.1 / 60.2 |
+| 2 ego IDs | GIN | 55.3 / 60.5 | 72.5 / 83.6 | 44.7 / 47.4 | 50.9 / 55.0 |
+| 2 ego IDs | GATv2 | 44.3 / 54.1 | 52.8 / 78.7 | 38.1 / 41.2 | 40.1 / 47.0 |
+| 2 ego IDs | Transformer | 55.7 / 63.6 | 69.0 / 84.3 | 46.6 / 51.0 | 53.0 / 58.8 |
+| 2 ego IDs | PNA | 59.9 / 64.6 | 84.8 / 87.9 | 46.3 / 51.1 | 57.2 / 61.9 |
+| 3 reverse MP | GIN | 59.0 / 58.5 | 83.7 / 86.0 | 45.6 / 44.3 | 55.0 / 52.8 |
+| 3 reverse MP | GATv2 | 40.8 / 51.2 | 38.7 / 72.7 | 43.2 / 39.5 | 41.4 / 46.5 |
+| 3 reverse MP | Transformer | 58.4 / 62.6 | 75.9 / 85.1 | 47.4 / 49.5 | 55.9 / 57.2 |
+| 3 reverse MP | PNA | 57.6 / 66.6 | 80.2 / 89.8 | 44.9 / 52.9 | 54.7 / 61.6 |
+| 4 reverse MP + port numbers | GIN | 55.8 / 59.5 | 75.6 / 79.3 | 44.2 / 47.7 | 50.5 / 54.3 |
+| 4 reverse MP + port numbers | GATv2 | 47.4 / 55.5 | 54.1 / 78.2 | 42.2 / 43.1 | 44.1 / 50.8 |
+| 4 reverse MP + port numbers | Transformer | 59.7 / 65.0 | 80.4 / 84.0 | 47.5 / 53.0 | 57.2 / 60.2 |
+| 4 reverse MP + port numbers | PNA | 62.0 / 67.0 | 90.0 / 89.1 | 47.2 / 53.7 | 59.3 / 62.2 |
+| 5 all three | GIN | 56.5 / 60.0 | 75.1 / 81.1 | 45.3 / 47.6 | 52.6 / 55.7 |
+| 5 all three | GATv2 | 51.4 / 61.3 | 61.8 / 80.0 | 44.0 / 49.6 | 46.4 / 54.9 |
+| 5 all three | Transformer | 60.2 / 66.7 | 82.6 / 85.9 | 47.4 / 54.5 | 57.5 / 62.6 |
+| 5 all three | PNA | 58.9 / 66.1 | 78.9 / 85.4 | 47.0 / 53.9 | 55.0 / 63.0 |
+
+### Section 6: GraphGPS test
+
+| Config | Local operator | Node encoding | F1 | Precision | Recall | PR-AUC |
+|---|---|---|---|---|---|---|
+| c2 | GIN | none | 57.8 / 59.1 | 79.3 / 85.9 | 45.5 / 45.0 | 52.8 / 53.3 |
+| c2 | GIN | rwpe16 | 54.9 / 58.2 | 73.9 / 81.5 | 43.7 / 45.3 | 48.2 / 52.9 |
+| c2 | PNA | none | 53.5 / 63.2 | 63.6 / 80.1 | 46.2 / 52.1 | 51.8 / 58.9 |
+| c2 | PNA | rwpe16 | 56.4 / 64.1 | 74.1 / 83.9 | 45.6 / 51.8 | 52.8 / 59.3 |
+| c4 | GIN | none | 56.7 / 61.8 | 73.0 / 83.9 | 46.3 / 49.0 | 54.3 / 56.2 |
+| c4 | GIN | rwpe16 | 55.2 / 61.7 | 69.0 / 80.8 | 46.1 / 49.9 | 52.1 / 56.5 |
+| c4 | PNA | none | 60.6 / 64.0 | 83.2 / 85.7 | 47.7 / 51.1 | 61.0 / 59.3 |
+| c4 | PNA | rwpe16 | 60.8 / 64.5 | 84.4 / 87.2 | 47.5 / 51.2 | 61.5 / 60.3 |
+
+### Section 7: GATv2 without added self-loops
+
+| Config | F1 | Precision | Recall | PR-AUC |
+|---|---|---|---|---|
+| c1 | 34.4 / 41.6 | 38.8 / 58.4 | 31.0 / 32.3 | 29.4 / 33.2 |
+| c2 | 41.1 / 47.2 | 43.8 / 64.8 | 38.7 / 37.2 | 38.5 / 42.3 |
+| c3 | 44.9 / 51.6 | 58.2 / 69.5 | 36.5 / 41.0 | 38.9 / 44.5 |
+| c4 | 49.4 / 55.4 | 61.7 / 75.5 | 41.2 / 43.8 | 45.7 / 49.6 |
+| c5 | 45.5 / 53.8 | 55.6 / 70.1 | 38.5 / 43.6 | 41.0 / 47.9 |
+| c6 | 39.3 / 42.7 | 61.8 / 55.7 | 28.9 / 34.6 | 32.3 / 33.9 |
+| c7 | 21.8 / 23.8 | 36.8 / 31.9 | 15.5 / 18.9 | 14.1 / 15.5 |
+
+### Section 8: Elliptic++ GNN grid
+
+Its LightGBM table above already shows all three splits.
+
+| Config | Operator | F1 | Precision | Recall | PR-AUC |
+|---|---|---|---|---|---|
+| c1 | GIN | 79.7 / 65.7 | 85.5 / 88.5 | 74.7 / 52.2 | 87.8 / 76.9 |
+| c1 | GATv2 | 73.4 / 63.5 | 79.8 / 85.5 | 68.0 / 50.5 | 75.6 / 66.8 |
+| c1 | Transformer | 65.0 / 61.8 | 57.0 / 72.3 | 75.5 / 54.0 | 72.7 / 64.4 |
+| c1 | PNA | 73.5 / 64.4 | 69.4 / 79.9 | 78.2 / 54.0 | 84.6 / 65.9 |
+| c2 | GIN | 83.6 / 71.5 | 79.1 / 89.2 | 88.6 / 59.7 | 94.4 / 72.0 |
+| c2 | GATv2 | 70.7 / 63.5 | 71.4 / 83.6 | 69.9 / 51.2 | 74.3 / 66.5 |
+| c2 | Transformer | 83.8 / 71.1 | 82.7 / 90.2 | 84.9 / 58.6 | 92.7 / 72.1 |
+| c2 | PNA | 89.4 / 72.3 | 93.6 / 95.2 | 85.6 / 58.3 | 95.8 / 72.9 |
+| c3 | GIN | 85.8 / 82.2 | 89.4 / 94.2 | 82.4 / 72.9 | 92.5 / 84.5 |
+| c3 | GATv2 | 83.9 / 82.1 | 83.8 / 92.3 | 84.0 / 73.9 | 90.9 / 83.5 |
+| c3 | Transformer | 84.7 / 81.6 | 89.0 / 94.6 | 80.8 / 71.8 | 91.2 / 83.6 |
+| c3 | PNA | 83.5 / 66.7 | 84.5 / 84.1 | 82.5 / 55.3 | 91.3 / 72.7 |
+| c4 | GIN | 85.0 / 70.1 | 84.9 / 89.2 | 85.2 / 57.7 | 92.5 / 70.6 |
+| c4 | GATv2 | 84.3 / 81.7 | 86.1 / 93.3 | 82.6 / 72.7 | 90.8 / 83.5 |
+| c4 | Transformer | 78.9 / 72.1 | 68.1 / 74.9 | 93.8 / 69.5 | 95.4 / 80.6 |
+| c4 | PNA | 82.1 / 78.9 | 72.6 / 80.5 | 94.3 / 77.4 | 96.1 / 82.1 |
+| c5 | GIN | 88.5 / 72.2 | 91.2 / 95.5 | 86.0 / 58.0 | 94.8 / 72.8 |
+| c5 | GATv2 | 84.0 / 81.8 | 85.3 / 93.0 | 82.8 / 73.1 | 90.9 / 83.7 |
+| c5 | Transformer | 86.5 / 83.5 | 84.8 / 91.9 | 88.2 / 76.5 | 94.6 / 85.7 |
+| c5 | PNA | 87.6 / 72.1 | 88.3 / 90.8 | 86.9 / 59.8 | 95.2 / 75.1 |
+| c6 | GIN | 88.1 / 71.7 | 89.6 / 94.0 | 86.6 / 58.0 | 95.2 / 72.2 |
+| c6 | GATv2 | 82.6 / 80.6 | 85.1 / 92.8 | 80.2 / 71.2 | 89.2 / 82.5 |
+| c6 | Transformer | 82.4 / 81.4 | 76.8 / 87.2 | 88.8 / 76.3 | 93.1 / 82.9 |
+| c6 | PNA | 89.0 / 72.3 | 90.2 / 91.1 | 87.9 / 59.9 | 95.8 / 73.3 |
+| c7 | GIN | 83.5 / 81.1 | 86.5 / 90.8 | 80.8 / 73.3 | 91.0 / 83.8 |
+| c7 | GATv2 | 82.1 / 80.5 | 85.1 / 93.2 | 79.2 / 70.8 | 88.4 / 82.4 |
+| c7 | Transformer | 82.7 / 80.7 | 83.9 / 92.1 | 81.5 / 71.9 | 89.3 / 82.5 |
+| c7 | PNA | 81.3 / 65.9 | 82.3 / 82.1 | 80.4 / 55.1 | 89.2 / 72.2 |
+
+### Section 9: transductive setting
+
+| Config | Operator | F1 | Precision | Recall | PR-AUC |
+|---|---|---|---|---|---|
+| c1 | GIN | 41.3 / 48.0 | 44.2 / 67.5 | 38.7 / 37.2 | 38.3 / 40.4 |
+| c1 | GATv2 | 35.7 / 43.0 | 42.7 / 61.3 | 30.6 / 33.1 | 30.2 / 36.0 |
+| c1 | Transformer | 35.0 / 42.2 | 40.9 / 58.3 | 30.6 / 33.1 | 29.7 / 34.6 |
+| c1 | PNA | 43.1 / 51.6 | 46.1 / 71.9 | 40.4 / 40.2 | 39.7 / 43.2 |
+| c2 | GIN | 53.4 / 59.4 | 65.1 / 82.1 | 45.3 / 46.5 | 47.5 / 52.6 |
+| c2 | GATv2 | 35.9 / 50.5 | 32.7 / 67.6 | 39.7 / 40.3 | 36.7 / 45.1 |
+| c2 | Transformer | 55.5 / 62.4 | 67.4 / 83.8 | 47.1 / 49.7 | 54.1 / 56.7 |
+| c2 | PNA | 58.2 / 64.3 | 74.7 / 87.3 | 47.7 / 50.8 | 55.6 / 59.2 |
+| c3 | GIN | 48.7 / 55.5 | 64.1 / 82.4 | 39.3 / 41.9 | 44.3 / 49.5 |
+| c3 | GATv2 | 45.2 / 52.4 | 55.2 / 67.7 | 38.3 / 42.8 | 39.3 / 45.7 |
+| c3 | Transformer | 44.3 / 51.6 | 54.8 / 67.9 | 37.2 / 41.6 | 38.2 / 44.5 |
+| c3 | PNA | 47.4 / 55.3 | 63.4 / 82.0 | 37.9 / 41.7 | 43.0 / 48.9 |
+| c4 | GIN | 58.4 / 60.8 | 81.9 / 87.2 | 45.4 / 46.7 | 56.3 / 55.0 |
+| c4 | GATv2 | 52.5 / 58.6 | 71.4 / 81.4 | 41.5 / 45.7 | 47.4 / 52.2 |
+| c4 | Transformer | 57.9 / 63.4 | 77.1 / 86.4 | 46.3 / 50.1 | 55.8 / 58.8 |
+| c4 | PNA | 57.9 / 63.7 | 74.4 / 83.9 | 47.5 / 51.4 | 56.1 / 59.8 |
+| c5 | GIN | 55.4 / 62.5 | 69.1 / 81.1 | 46.2 / 50.8 | 51.5 / 57.3 |
+| c5 | GATv2 | 48.2 / 56.5 | 62.7 / 76.7 | 39.2 / 44.7 | 43.3 / 51.5 |
+| c5 | Transformer | 56.8 / 64.1 | 72.2 / 81.9 | 46.8 / 52.7 | 55.3 / 59.0 |
+| c5 | PNA | 58.4 / 63.6 | 71.9 / 81.5 | 49.2 / 52.1 | 58.1 / 59.9 |
+| c6 | GIN | 51.7 / 53.0 | 71.4 / 68.2 | 40.6 / 43.3 | 47.2 / 47.1 |
+| c6 | GATv2 | 39.7 / 45.2 | 56.3 / 52.0 | 30.7 / 40.0 | 31.4 / 36.4 |
+| c6 | Transformer | 53.9 / 57.0 | 72.4 / 71.9 | 42.9 / 47.2 | 50.4 / 52.0 |
+| c6 | PNA | 56.4 / 60.5 | 75.7 / 77.0 | 44.9 / 49.8 | 53.8 / 57.3 |
+| c7 | GIN | 27.8 / 34.8 | 64.5 / 48.5 | 17.7 / 27.2 | 24.3 / 28.5 |
+| c7 | GATv2 | 22.6 / 26.4 | 39.7 / 31.4 | 15.8 / 22.7 | 15.3 / 17.6 |
+| c7 | Transformer | 23.5 / 26.0 | 41.2 / 33.1 | 16.4 / 21.3 | 16.2 / 18.5 |
+| c7 | PNA | 30.3 / 36.4 | 65.1 / 50.2 | 19.8 / 28.6 | 27.0 / 30.5 |
+
+### Section 11: transductive with the later days
+
+| Config | Operator | F1 | Precision | Recall | PR-AUC |
+|---|---|---|---|---|---|
+| c1 | GIN | 42.5 / 49.1 | 49.8 / 73.3 | 37.1 / 36.9 | 37.7 / 40.7 |
+| c1 | GATv2 | 35.5 / 43.0 | 42.5 / 61.2 | 30.6 / 33.1 | 30.0 / 35.9 |
+| c1 | Transformer | 29.7 / 42.6 | 25.2 / 49.6 | 36.3 / 37.3 | 30.3 / 35.0 |
+| c1 | PNA | 40.1 / 51.6 | 39.4 / 71.0 | 40.7 / 40.6 | 39.0 / 44.5 |
+| c2 | GIN | 54.0 / 60.2 | 68.8 / 83.4 | 44.4 / 47.0 | 47.2 / 53.3 |
+| c2 | GATv2 | 38.4 / 51.9 | 37.8 / 69.3 | 39.1 / 41.5 | 37.2 / 46.3 |
+| c2 | Transformer | 55.6 / 62.4 | 65.8 / 84.5 | 48.1 / 49.4 | 53.5 / 56.0 |
+| c2 | PNA | 58.6 / 63.8 | 81.9 / 89.9 | 45.7 / 49.4 | 54.3 / 59.8 |
+| c3 | GIN | 46.0 / 54.7 | 57.0 / 75.1 | 38.6 / 43.0 | 41.9 / 49.2 |
+| c3 | GATv2 | 45.2 / 52.7 | 56.0 / 68.1 | 37.8 / 43.0 | 39.3 / 45.8 |
+| c3 | Transformer | 44.4 / 52.1 | 55.1 / 68.3 | 37.1 / 42.1 | 38.4 / 44.6 |
+| c3 | PNA | 44.5 / 52.3 | 65.8 / 83.2 | 33.6 / 38.1 | 40.1 / 47.2 |
+| c4 | GIN | 59.2 / 60.4 | 76.3 / 82.5 | 48.4 / 47.6 | 58.7 / 55.2 |
+| c4 | GATv2 | 51.6 / 58.9 | 68.9 / 82.0 | 41.3 / 45.9 | 47.6 / 52.7 |
+| c4 | Transformer | 56.2 / 63.2 | 67.6 / 81.5 | 48.1 / 51.6 | 55.2 / 58.1 |
+| c4 | PNA | 59.3 / 64.7 | 77.7 / 86.9 | 47.9 / 51.5 | 57.9 / 60.0 |
+| c5 | GIN | 56.9 / 62.0 | 76.9 / 85.1 | 45.1 / 48.7 | 52.3 / 57.5 |
+| c5 | GATv2 | 48.8 / 57.1 | 65.6 / 78.0 | 38.8 / 45.0 | 43.7 / 51.7 |
+| c5 | Transformer | 57.7 / 64.7 | 80.5 / 88.7 | 45.0 / 50.9 | 55.1 / 60.1 |
+| c5 | PNA | 59.2 / 64.5 | 80.1 / 85.2 | 46.9 / 51.9 | 57.0 / 60.6 |
+| c6 | GIN | 52.1 / 52.6 | 72.6 / 69.3 | 40.7 / 42.4 | 47.8 / 46.5 |
+| c6 | GATv2 | 39.1 / 44.1 | 56.5 / 51.1 | 29.9 / 38.7 | 30.4 / 35.0 |
+| c6 | Transformer | 54.0 / 57.4 | 82.5 / 82.4 | 40.1 / 44.1 | 50.1 / 52.7 |
+| c6 | PNA | 57.0 / 61.3 | 80.5 / 79.2 | 44.1 / 50.0 | 54.3 / 58.1 |
+| c7 | GIN | 25.2 / 34.8 | 71.9 / 57.7 | 15.3 / 24.9 | 24.0 / 27.6 |
+| c7 | GATv2 | 21.3 / 26.4 | 43.4 / 37.7 | 14.1 / 20.3 | 15.1 / 17.7 |
+| c7 | Transformer | 23.7 / 26.4 | 41.7 / 34.6 | 16.5 / 21.3 | 16.2 / 18.6 |
+| c7 | PNA | 28.4 / 36.6 | 59.5 / 47.6 | 18.6 / 29.8 | 24.6 / 30.9 |
 
 ## Not in this file
 
