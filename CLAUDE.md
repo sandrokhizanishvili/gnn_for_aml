@@ -1,11 +1,13 @@
 # CLAUDE.md — gnn_for_aml
 
-The thesis pipeline of `../gnn_for_fraudulent_patterns` rebuilt as one small, plain-Python repository (configuration
-by Hydra), runnable on Cineca by the co-supervisor with `git pull` + one command per step, and on a laptop or Kaggle
-for single runs. Anyone starting from the two raw IBM files must get the thesis numbers from this repo alone.
-`README.md` is the user manual; `EXPERIMENTS.md` tracks what ran from here. The sister repository is **read-only
+The thesis pipeline of the notebook-era repository `gnn_for_fraudulent_patterns` rebuilt as one small, plain-Python
+repository (configuration by Hydra), runnable on Cineca by the co-supervisor with `git pull` + one command per step,
+and on a laptop or Kaggle for single runs. Anyone starting from the two raw IBM files must get the thesis numbers
+from this repo alone. `README.md` is the user manual; `EXPERIMENTS.md` tracks what ran from here. The sister
+repository is archived in `../../Master Thesis Archive/gnn_for_fraudulent_patterns` and is **read-only
 reference**: its `Data/` is the reference output of `prepare_data.py`, its `CLAUDE.md` holds the thesis rules this
-repo inherits (fixed architecture, evaluation protocol, leakage rules, writing style).
+repo inherits (fixed architecture, evaluation protocol, leakage rules). The thesis question, the writing style and
+the map of the folders are in the parent `../CLAUDE.md`.
 
 ## Rules
 
@@ -89,6 +91,6 @@ repo inherits (fixed architecture, evaluation protocol, leakage rules, writing s
 - **Git**: never commit or push; propose a one-line commit message and wait. `data/`, `outputs/`, `*.pt`,
   `predictions.csv` stay out.
 - **Thesis figures** are made in `notebooks/`, with `plt.style.use('thesis_figures.mplstyle')` and nothing restyled by
-  hand, and saved as PDF into `../gnn_for_fraudulent_patterns/thesis/figures/`. The rules (one message per figure,
-  fixed colours, no titles) are in that repository's `thesis/CLAUDE.md`, section "Figures".
+  hand, and saved as PDF into `../thesis/figures/` (from a notebook: `FIGURES = '../../thesis/figures'`). The rules
+  (one message per figure, fixed colours, no titles) are in `../thesis/CLAUDE.md`, section "Figures".
 - Writing style of docs: plain English, short sentences, numbers in tables, no filler.
