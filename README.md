@@ -87,6 +87,7 @@ The result is in `outputs/train/gin/gin_mp-base_readout-full_dir-in/seed-42/resu
 | Grid, transductive setting | add `setting=transductive` | `outputs/train/<model>/*_transductive/` |
 | Grid, transductive with the later days | add `setting=transductive later_days=true` | `outputs/train/<model>/*_transductive_later-days/` |
 | Grid, the same with a random split of the transactions | add `setting=transductive later_days=true split=random_transactions` | `outputs/train/<model>/*_split-random-transactions/` |
+| Grid, the same with every laundering attempt whole in one split | add `setting=transductive later_days=true split=random_attempts` | `outputs/train/<model>/*_split-random-attempts/` |
 | GNNExplainer for a transductive run | its command with `mode=explain`, e.g. `python run.py -m mode=explain setting=transductive later_days=false,true model=pna,gin feature_config=c2` | `outputs/explain/<model>/` |
 | Grid, five seeds | add `seed=42,43,44,45,46` | `outputs/train/<model>/<run>/seed-<s>/` |
 | Node encoding (8 runs) | `python run.py -m model=gin,pna,gat,transformer feature_config=c4,c5 node_encoding=rwpe16` | `outputs/train/<model>/*_enc-rwpe16/` |
@@ -250,18 +251,21 @@ pictures of `later_days_results.ipynb` and `random_split_results.ipynb`.
   memory.
   `later_days=true` needs `setting=transductive`.
 
-**Random split** (`split`, default `temporal`; `split=random_transactions` needs `setting=transductive`)
+**Random splits** (`split`, default `temporal`; the two random values need `setting=transductive`)
 
-| | `split=temporal` | `split=random_transactions` |
-|---|---|---|
-| Scored edges per split | 60 / 20 / 20 by time | 60 / 20 / 20 at random, laundering and licit edges divided apart |
-| Laundering rate, train / validation / test | 0.075% / 0.107% / 0.113% | 0.089% in each |
-| Graph, features, later days | | the same; a later edge is never scored |
+| | `split=temporal` | `split=random_transactions` | `split=random_attempts` |
+|---|---|---|---|
+| Scored edges per split | 60 / 20 / 20 by time | 60 / 20 / 20 at random, laundering and licit edges divided apart | the same, then every laundering attempt goes whole to one split: 60 / 20 / 20 of the attempts of each typology |
+| Laundering rate, train / validation / test | 0.075% / 0.107% / 0.113% | 0.089% in each | 0.085% / 0.098% / 0.093% |
+| Attempts with two or more transactions kept whole in one split | 152 of 305 | 50 of 305 | all 305 |
+| Graph, features, later days | | the same; a later edge is never scored | the same |
 
-- One fixed random split for every run; its unit is the transaction.
-- The scores are optimistic on purpose: transactions of one laundering attempt fall into different splits, and
-  the two bank-risk columns keep the labels of the first 60% of rows by time. They are not comparable like for
-  like with the temporal runs.
+- One fixed random split for every run. Its unit is the transaction, or with `random_attempts` the laundering
+  attempt of the patterns file (363 attempts before the cutoff, 2,554 of the 4,522 laundering transactions; the
+  other 1,968 belong to no attempt and are divided one by one).
+- The scores of `random_transactions` are optimistic on purpose: transactions of one laundering attempt fall into
+  different splits, and the two bank-risk columns keep the labels of the first 60% of rows by time.
+  `random_attempts` removes the first cause only. Neither is comparable like for like with the temporal runs.
 - `mode=explain` with these options explains the test transactions of every laundering attempt with two or more
   transactions, in the graph the model was trained on.
 

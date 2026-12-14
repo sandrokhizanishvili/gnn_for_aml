@@ -83,7 +83,7 @@ def make_trainval_graph(graphs):
 
 def use_whole_graph(graphs, data_dir, later_days, split_method):
     '''Transductive setting: every split gets every edge of the test snapshot (+ the later days, never scored) and keeps
-    its own scored edges and labels, or takes those of the random split of the transactions. Returns the label of every edge.'''
+    its own scored edges and labels, or takes those of a random split. Returns the label of every edge.'''
     n_train, n_val, n_before = (len(graphs[s].y) for s in SPLITS)
     labels = torch.cat([graphs['train'].y, graphs['val'].y[n_train:], graphs['test'].y[n_val:]])
     whole = graphs['test']
@@ -104,18 +104,34 @@ def use_whole_graph(graphs, data_dir, later_days, split_method):
         print(f'{split:<5} transductive: edges={n_all:,} evaluated={int(graph.eval_mask.sum()):,}')
     if split_method == 'random_transactions':
         random_split(graphs, labels, n_before)
+    if split_method == 'random_attempts':
+        random_split(graphs, labels, n_before, laundering_attempts(data_dir))
     return labels
 
 
-def random_split(graphs, labels, n_before):
-    '''Stratified random split of the transactions before the cutoff, with the row fractions of the temporal split. Every
-    run gets the same split.'''
+def laundering_attempts(data_dir):
+    '''(edge_id, attempt, typology) of every transaction of every laundering attempt of the patterns file.'''
+    later = torch.load(f'{data_dir}/later_days.pt', weights_only=False)
+    attempts = pd.DataFrame(later['attempts'].numpy(), columns=['edge_id', 'attempt'])
+    return attempts.assign(typology=np.array(later['typologies'])[attempts['attempt']])
+
+
+def random_split(graphs, labels, n_before, attempts=None):
+    '''Stratified random split of the transactions before the cutoff, with the row fractions of the temporal split. With
+    attempts, every laundering attempt then goes whole to one split, each typology divided apart. Every run gets the
+    same split.'''
     cuts = np.cumsum([int(graphs[s].eval_mask.sum()) for s in ('train', 'val')]) / n_before
     rng, split_of = np.random.default_rng(0), torch.full((len(labels),), -1)
     for label in (0, 1):
         rows = rng.permutation(np.flatnonzero(labels[:n_before].numpy() == label))
         for k, part in enumerate(np.split(rows, (cuts * len(rows)).astype(int))):
             split_of[part] = k
+    if attempts is not None:
+        attempts = attempts[attempts['edge_id'] < n_before]
+        for _, of_typology in attempts.groupby('typology', sort=False):
+            ids = rng.permutation(of_typology['attempt'].unique())
+            for k, part in enumerate(np.split(ids, (cuts * len(ids)).astype(int))):
+                split_of[of_typology['edge_id'][of_typology['attempt'].isin(part)].to_numpy()] = k
     for k, split in enumerate(SPLITS):
         graph = copy.copy(graphs[split])
         graph.eval_mask = split_of == k

@@ -55,8 +55,11 @@ repo inherits (fixed architecture, evaluation protocol, leakage rules, writing s
   `later_days=true` adds the later days (below) to that graph, never scored (run name suffix `_later-days`).
   `split=random_transactions` gives the splits a stratified random 60 / 20 / 20 of the edges before the cutoff instead of the
   temporal one (`random_split` in `pipeline/data.py`, one fixed split, run name suffix `_split-random-transactions`); the graph
-  and its features stay those of the temporal run. The transductive setting runs a GNN in mode train and explain
-  only. Another split (by laundering attempt, by community) is a new decision, not a flag.
+  and its features stay those of the temporal run. `split=random_attempts` is that split with every laundering
+  attempt of the patterns file moved whole into one split, 60 / 20 / 20 of the attempts of each typology (the
+  `attempts` argument of `random_split`, run name suffix `_split-random-attempts`); every other transaction keeps its
+  split of `random_transactions`, which must stay bit-identical. The transductive setting runs a GNN in mode train
+  and explain only. Another split (by community) is a new decision, not a flag.
 - **Later days: neighbours only, nothing retrained.** `prepare_data.py step=later_days` writes `later_days.pt` (the
   1,108 transactions after the cutoff with the features of the graph files, the laundering attempts of the patterns
   file); `add_later_days` in `pipeline/data.py` appends them to the test graph in memory. `mode=rescore` (a trained

@@ -7,6 +7,7 @@ import pandas as pd
 import torch
 from torch_geometric.explain import Explainer, GNNExplainer
 
+from pipeline.data import laundering_attempts
 from pipeline.gnn.model import device
 from pipeline.gnn.train import make_loader
 
@@ -16,15 +17,13 @@ N_LICIT = 1000   # random licit test rows explained as the reference
 def attempt_rows(data_dir, test, start_in_test):
     '''The test rows of the laundering attempts (2+ transactions), as (edge_id, attempt, typology); and (edge_id,
     attempt) of every transaction of every attempt. start_in_test: only the attempts that start in the test window.'''
-    later = torch.load(f'{data_dir}/later_days.pt', weights_only=False)
-    attempts = pd.DataFrame(later['attempts'].numpy(), columns=['edge_id', 'attempt'])
+    attempts = laundering_attempts(data_dir)
     by_attempt = attempts.groupby('attempt')['edge_id']
     test_rows = test.eval_mask.nonzero().squeeze(1).numpy()
     keep = (by_attempt.transform('size') >= 2) & attempts['edge_id'].isin(test_rows)
     if start_in_test:
         keep &= by_attempt.transform('min') >= test_rows[0]
     rows = attempts[keep].drop_duplicates('edge_id').sort_values('edge_id').reset_index(drop=True)
-    rows['typology'] = np.array(later['typologies'])[rows['attempt']]
     print(f"explained: {len(rows):,} test transactions of {rows['attempt'].nunique()} laundering attempts"
           + (' that start in the test window' if start_in_test else ''))
     return rows, attempts
