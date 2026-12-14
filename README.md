@@ -86,6 +86,8 @@ The result is in `outputs/train/gin/gin_mp-base_readout-full_dir-in/seed-42/resu
 | Grid on Elliptic++ | add `dataset=elliptic` | `outputs/elliptic/train/<model>/` |
 | Grid, transductive setting | add `setting=transductive` | `outputs/train/<model>/*_transductive/` |
 | Grid, transductive with the later days | add `setting=transductive later_days=true` | `outputs/train/<model>/*_transductive_later-days/` |
+| Grid, the same with a random split of the transactions | add `setting=transductive later_days=true split=random_transactions` | `outputs/train/<model>/*_split-random-transactions/` |
+| GNNExplainer for a random-split run | `python run.py mode=explain setting=transductive later_days=true split=random_transactions model=pna feature_config=c2` | `outputs/explain/pna/` |
 | Grid, five seeds | add `seed=42,43,44,45,46` | `outputs/train/<model>/<run>/seed-<s>/` |
 | Node encoding (8 runs) | `python run.py -m model=gin,pna,gat,transformer feature_config=c4,c5 node_encoding=rwpe16` | `outputs/train/<model>/*_enc-rwpe16/` |
 | Tuned GFP (8 runs) | the same with `gfp_sheet=tuned` instead | `outputs/train/<model>/*_gfp-tuned/` |
@@ -161,7 +163,7 @@ A notebook runs commands or shows results; it holds no pipeline logic. All are i
 |---|---|---|
 | `gnn_fixed_architecture_runs.ipynb` | one operator (`MODEL`) on c1..c7 | |
 | `gnn_fixed_architecture_elliptic_runs.ipynb` | the same on Elliptic++ | input: a dataset with the files of `data/elliptic/` (name in `conf/dataset/elliptic.yaml`) |
-| `gnn_transductive_runs.ipynb` | the same with `setting=transductive`; `LATER_DAYS` adds `later_days=true` | records the time per epoch and the GPU memory; also needs `hi-small-later-days` |
+| `gnn_transductive_runs.ipynb` | the same with `setting=transductive`; `LATER_DAYS` adds `later_days=true`, `SPLIT` sets `split`, `EXPLAIN` runs `mode=explain` for one configuration | records the time per epoch and the GPU memory; also needs `hi-small-later-days` |
 | `gnn_parameter_matched_runs.ipynb` | the same with a larger `hidden` (GIN, GATv2 304; Transformer 236), so the operator has PNA's parameter count within 4.1% | its `results_small.zip` adds `_h-<hidden>` to the run folders; the runs keep the fixed-architecture names |
 | `gnn_node_encoding_runs.ipynb` | four operators on c4, c5 with `node_encoding=rwpe16` | also needs `hi-small-rwpe` |
 | `gnn_tuned_gfp_runs.ipynb` | four operators on c4, c5 with `gfp_sheet=tuned` | also needs `hi-small-gfp-tuned` |
@@ -185,6 +187,7 @@ The notebooks of runs made without the speed settings pass the old values (`SPEE
 | `lone_and_chain_scores_elliptic.ipynb` | test scores of lone illicit transactions and of illicit chains, every Elliptic++ GNN run |
 | `first_last_inductive_transductive.ipynb` | test PR-AUC of the first and last transaction of a laundering attempt, inductive and transductive runs on c2 |
 | `later_days_results.ipynb` | scores without and with the later days, Shapley values, GNNExplainer weights |
+| `random_split_results.ipynb` | scores of the random-split grid, GNNExplainer weights by the split of the neighbour, pictures |
 
 `thesis_figures.mplstyle` is the matplotlib style of every thesis figure.
 
@@ -201,7 +204,7 @@ The notebooks of runs made without the speed settings pass the old values (`SPEE
 | `outputs/logs/<timestamp>/` | overrides of one launch; on Cineca also the job logs |
 
 - **Run name:** `<model>_mp-<mp>_readout-<readout>_dir-in`. Added when used: `_enc-rwpe16`, `_gfp-tuned`, `_ports`,
-  `_ego`, `_transductive`, `_later-days`; reverse message passing turns `_dir-in` into `_dir-both`. LightGBM and MLP:
+  `_ego`, `_transductive`, `_later-days`, `_split-random-transactions`; reverse message passing turns `_dir-in` into `_dir-both`. LightGBM and MLP:
   `<model>_readout-<readout>`.
 - **`results.json`:** seven metrics on train, validation and test (F1, precision, recall, PR-AUC, ROC-AUC, precision
   and recall in the top 5%), the threshold, the best epoch and the hyperparameters. In `rescore/`: the test metrics
@@ -237,10 +240,27 @@ The notebooks of runs made without the speed settings pass the old values (`SPEE
 | Validation | the train and validation edges | all edges | all edges + the later days |
 | Test | all edges | all edges | all edges + the later days |
 
-- The scored edges and the loss are the same 60 / 20 / 20 split in every setting. Labels are never model inputs.
+- The scored edges and the loss are the same 60 / 20 / 20 split by time in every setting. Labels are never model
+  inputs.
   The later days (11-18 Sep, `data/later_days.pt`) are never scored.
-- `setting=transductive` runs a GNN in mode train, without a node encoding. Its graphs are built in memory.
+- `setting=transductive` runs a GNN in mode train or explain, without a node encoding. Its graphs are built in
+  memory.
   `later_days=true` needs `setting=transductive`.
+
+**Random split** (`split`, default `temporal`; `split=random_transactions` needs `setting=transductive`)
+
+| | `split=temporal` | `split=random_transactions` |
+|---|---|---|
+| Scored edges per split | 60 / 20 / 20 by time | 60 / 20 / 20 at random, laundering and licit edges divided apart |
+| Laundering rate, train / validation / test | 0.075% / 0.107% / 0.113% | 0.089% in each |
+| Graph, features, later days | | the same; a later edge is never scored |
+
+- One fixed random split for every run; its unit is the transaction.
+- The scores are optimistic on purpose: transactions of one laundering attempt fall into different splits, and
+  the two bank-risk columns keep the labels of the first 60% of rows by time. They are not comparable like for
+  like with the temporal runs.
+- `mode=explain` with these options explains the test transactions of every laundering attempt with two or more
+  transactions, in the graph the model was trained on.
 
 **Speed settings** (on by default in mode train, rescore and explain)
 

@@ -20,9 +20,10 @@ MODE_DIR = {'train': 'train', 'tune': 'tuning', 'final': 'final', 'rescore': 're
 
 # ---------------------------------------------------------------- names and folders
 
-def run_name(model, feature_config, hp, node_encoding='none', gfp_sheet='default', setting='inductive', later_days=False):
+def run_name(model, feature_config, hp, node_encoding='none', gfp_sheet='default', setting='inductive', later_days=False,
+             split='temporal'):
     '''<model>_mp-<mp>_readout-<readout>_dir-<in | both>[_ports][_ego][_enc-<encoding>][_gfp-<sheet>][_transductive]
-    [_later-days]; both = reverse_mp.'''
+    [_later-days][_split-random-transactions]; both = reverse_mp.'''
     name = f"{model}_mp-{feature_config['mp']}_readout-{feature_config['readout']}_dir-{'both' if hp['reverse_mp'] else 'in'}"
     if hp['port_numbers']:
         name += '_ports'
@@ -36,6 +37,8 @@ def run_name(model, feature_config, hp, node_encoding='none', gfp_sheet='default
         name += f'_{setting}'
     if later_days:
         name += '_later-days'
+    if split != 'temporal':
+        name += f"_split-{split.replace('_', '-')}"
     return name
 
 

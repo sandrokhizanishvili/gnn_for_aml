@@ -81,10 +81,15 @@ def make_trainval_graph(graphs):
                 eval_mask=torch.ones(n_all, dtype=torch.bool), num_nodes=val.num_nodes)
 
 
-def use_whole_graph(graphs, data_dir, later_days):
+def use_whole_graph(graphs, data_dir, later_days, split_method):
     '''Transductive setting: every split gets every edge of the test snapshot (+ the later days, never scored) and keeps
-    its own scored edges and labels.'''
-    whole = add_later_days(graphs['test'], data_dir)[0] if later_days else graphs['test']
+    its own scored edges and labels, or takes those of the random split of the transactions. Returns the label of every edge.'''
+    n_train, n_val, n_before = (len(graphs[s].y) for s in SPLITS)
+    labels = torch.cat([graphs['train'].y, graphs['val'].y[n_train:], graphs['test'].y[n_val:]])
+    whole = graphs['test']
+    if later_days:
+        whole, later_labels = add_later_days(whole, data_dir)
+        labels = torch.cat([labels, later_labels])
     graphs['test'] = whole
     n_all = whole.edge_index.shape[1]
     for split in ('train', 'val'):
@@ -97,6 +102,27 @@ def use_whole_graph(graphs, data_dir, later_days):
         graph.y = torch.cat([own.y, torch.full((n_all - n_own,), -1, dtype=own.y.dtype)])
         graphs[split] = graph
         print(f'{split:<5} transductive: edges={n_all:,} evaluated={int(graph.eval_mask.sum()):,}')
+    if split_method == 'random_transactions':
+        random_split(graphs, labels, n_before)
+    return labels
+
+
+def random_split(graphs, labels, n_before):
+    '''Stratified random split of the transactions before the cutoff, with the row fractions of the temporal split. Every
+    run gets the same split.'''
+    cuts = np.cumsum([int(graphs[s].eval_mask.sum()) for s in ('train', 'val')]) / n_before
+    rng, split_of = np.random.default_rng(0), torch.full((len(labels),), -1)
+    for label in (0, 1):
+        rows = rng.permutation(np.flatnonzero(labels[:n_before].numpy() == label))
+        for k, part in enumerate(np.split(rows, (cuts * len(rows)).astype(int))):
+            split_of[part] = k
+    for k, split in enumerate(SPLITS):
+        graph = copy.copy(graphs[split])
+        graph.eval_mask = split_of == k
+        graph.y = torch.where(graph.eval_mask, labels, -1)
+        graphs[split] = graph
+        n_eval, n_pos = int(graph.eval_mask.sum()), int((graph.y == 1).sum())
+        print(f'{split:<5} random split: evaluated={n_eval:,} laundering={n_pos:,} ({n_pos / n_eval:.4%})')
 
 
 def add_later_days(test, data_dir):

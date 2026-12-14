@@ -13,18 +13,20 @@ from pipeline.gnn.train import make_loader
 N_LICIT = 1000   # random licit test rows explained as the reference
 
 
-def attempt_rows(data_dir, test):
-    '''The test rows of the laundering attempts (2+ transactions) that start in the test window, as (edge_id,
-    attempt, typology); and (edge_id, attempt) of every transaction of every attempt.'''
+def attempt_rows(data_dir, test, start_in_test):
+    '''The test rows of the laundering attempts (2+ transactions), as (edge_id, attempt, typology); and (edge_id,
+    attempt) of every transaction of every attempt. start_in_test: only the attempts that start in the test window.'''
     later = torch.load(f'{data_dir}/later_days.pt', weights_only=False)
     attempts = pd.DataFrame(later['attempts'].numpy(), columns=['edge_id', 'attempt'])
     by_attempt = attempts.groupby('attempt')['edge_id']
-    test_start, n_test = int(test.eval_mask.nonzero()[0]), len(test.eval_mask)
-    rows = attempts[(by_attempt.transform('size') >= 2) & (by_attempt.transform('min') >= test_start) & (attempts['edge_id'] < n_test)]
-    rows = rows.drop_duplicates('edge_id').sort_values('edge_id').reset_index(drop=True)
+    test_rows = test.eval_mask.nonzero().squeeze(1).numpy()
+    keep = (by_attempt.transform('size') >= 2) & attempts['edge_id'].isin(test_rows)
+    if start_in_test:
+        keep &= by_attempt.transform('min') >= test_rows[0]
+    rows = attempts[keep].drop_duplicates('edge_id').sort_values('edge_id').reset_index(drop=True)
     rows['typology'] = np.array(later['typologies'])[rows['attempt']]
-    assert bool(test.eval_mask[rows['edge_id'].to_numpy()].all()), 'only test transactions are explained'
-    print(f"explained: {len(rows):,} test transactions of {rows['attempt'].nunique()} laundering attempts that start in the test window")
+    print(f"explained: {len(rows):,} test transactions of {rows['attempt'].nunique()} laundering attempts"
+          + (' that start in the test window' if start_in_test else ''))
     return rows, attempts
 
 
@@ -40,12 +42,11 @@ def shap_lightgbm(model_file, X, y, test, rows, seed):
             'prob': 1 / (1 + np.exp(-raw)), 'shap': contrib[:, :-1], 'base_value': contrib[0, -1], 'data': X[edge_id]}
 
 
-def gnnexplainer(model, graph, labels, rows, attempts, mp_idx, readout_idx, r, seed):
+def gnnexplainer(model, graph, labels, n_before, rows, attempts, mp_idx, readout_idx, r, seed):
     '''GNNExplainer on the sampled neighbourhood of every explained transaction -> one row per neighbour edge
-    (weight, kind), one row per transaction.'''
+    (weight, kind), one row per transaction. The edges from n_before on are the later days.'''
     model.eval()
     model.mixed_precision = False   # 16-bit gradients can vanish without a gradient scaler
-    n_before = int(graph.eval_mask.nonzero()[-1]) + 1   # the later days come after the last test row
     explained = copy.copy(graph)
     explained.eval_mask = torch.zeros_like(graph.eval_mask)
     explained.eval_mask[rows['edge_id'].to_numpy()] = True

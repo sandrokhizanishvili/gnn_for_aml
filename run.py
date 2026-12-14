@@ -4,6 +4,7 @@
     python run.py -m model=gin,pna feature_config=c1,c2,c3          a multirun
     python run.py model=gin feature_config=c5 setting=transductive  the same run with all edges in message passing
     python run.py model=gin feature_config=c5 setting=transductive later_days=true   the same + the days after the cutoff
+    python run.py model=gin feature_config=c5 setting=transductive later_days=true split=random_transactions   the same, random split
     python run.py -m tuning=gnn/search machine=leonardo             the GNN search: 4 workers per (model, feature_config)
     python run.py -m tuning=gnn/final machine=leonardo              the 5-seed retrain of every frozen winner
     python run.py -m tuning=lightgbm/search                         the LightGBM search (one job; same with mlp)
@@ -153,11 +154,11 @@ def rescore_gnn(cfg, name, out_dir, graphs, col_sets, node_dim, r):
     print(pd.DataFrame({k: {m: row[f'{k}_{m}'] for m in metrics.METRICS} for k in ('saved_test', 'test', 'test_later_days')}).round(4))
 
 
-def explain_attempts(cfg, name, out_dir, graphs, col_sets, node_dim):
+def explain_attempts(cfg, name, out_dir, graphs, col_sets, node_dim, labels):
     '''Test transactions of laundering attempts, explained: Shapley values of the LightGBM final, or GNNExplainer
-    for a trained GNN with the later days in the graph.'''
+    for a trained GNN with the later days in the graph (transductive: the graph it was trained on).'''
     test, seed = graphs['test'], cfg['seed']
-    rows, attempts = explain.attempt_rows(cfg['paths']['data'], test)
+    rows, attempts = explain.attempt_rows(cfg['paths']['data'], test, cfg['split'] == 'temporal')
     rows.to_csv(f'{out_dir}/explained.csv', index=False)
     if cfg['model']['kind'] == 'tabular':
         X, y, _ = data.load_matrix(graphs)
@@ -168,10 +169,13 @@ def explain_attempts(cfg, name, out_dir, graphs, col_sets, node_dim):
     else:
         r = recipe_of(cfg['hyperparameters'])
         model, mp_idx, readout_idx, _ = load_trained_gnn(cfg, name, graphs, col_sets, node_dim, r)
-        graph, later_labels = data.add_later_days(test, cfg['paths']['data'])
-        n_train, n_val = (len(graphs[split].y) for split in ('train', 'val'))   # a snapshot labels its own window only
-        labels = torch.cat([graphs['train'].y, graphs['val'].y[n_train:], test.y[n_val:], later_labels]).numpy()
-        weights, summary = explain.gnnexplainer(model, graph, labels, rows, attempts, mp_idx, readout_idx, r, seed)
+        n_before = max(int(graph.eval_mask.nonzero()[-1]) for graph in graphs.values()) + 1   # the later days come last
+        graph = test
+        if labels is None:   # inductive: the later days are added here
+            graph, later_labels = data.add_later_days(test, cfg['paths']['data'])
+            n_train, n_val = (len(graphs[split].y) for split in ('train', 'val'))   # a snapshot labels its own window only
+            labels = torch.cat([graphs['train'].y, graphs['val'].y[n_train:], test.y[n_val:], later_labels])
+        weights, summary = explain.gnnexplainer(model, graph, labels.numpy(), n_before, rows, attempts, mp_idx, readout_idx, r, seed)
         weights.to_csv(f'{out_dir}/edge_weights.csv', index=False)
         summary.to_csv(f'{out_dir}/summary.csv', index=False)
         done = {'explained': len(rows), **summary[['prob', 'weight_share_same_attempt', 'weight_share_later_days']].mean().to_dict()}
@@ -324,17 +328,19 @@ def main(cfg):
     assert mode == 'train' or later_days_mode or 'search' in hp, f"mode {mode} needs hyperparameters={hp['for']}/space"
     assert not later_days_mode or model['kind'] == 'gnn' or (mode == 'explain' and model['name'] == 'lightgbm'), \
         'mode rescore: a trained GNN; mode explain: a trained GNN, or tuning=lightgbm/final mode=explain'
-    assert cfg['setting'] == 'inductive' or (cfg['setting'] == 'transductive' and model['kind'] == 'gnn' and mode == 'train'
+    assert cfg['setting'] == 'inductive' or (cfg['setting'] == 'transductive' and model['kind'] == 'gnn' and mode in ('train', 'explain')
                                              and cfg['node_encoding'] == 'none'), \
-        'setting=transductive runs a GNN in mode train without a node encoding; every other run is setting=inductive'
+        'setting=transductive runs a GNN in mode train or explain without a node encoding; every other run is setting=inductive'
     assert not cfg['later_days'] or cfg['setting'] == 'transductive', 'later_days=true needs setting=transductive'
+    assert cfg['split'] == 'temporal' or (cfg['split'] == 'random_transactions' and cfg['setting'] == 'transductive' and cfg['dataset']['name'] == 'hi_small'), \
+        'split=random_transactions needs setting=transductive on HI-Small; every other run is split=temporal'
     if model['kind'] == 'tabular':
         assert mode != 'train' or 'params' in hp, f"mode train needs fixed values (hyperparameters=lightgbm/fixed); a search runs as tuning={model['name']}/search, then tuning={model['name']}/final"
         assert cfg['node_encoding'] == 'none', 'the tabular models use the 6 entity one-hots only'
         name = f"{model['name']}_readout-{'full' if mode == 'tune' else cfg['feature_config']['readout']}"
     else:
         name = results.run_name(model['name'], cfg['feature_config'], hp, cfg['node_encoding'], cfg['gfp_sheet'], cfg['setting'],
-                                 cfg['later_days'])
+                                 cfg['later_days'], cfg['split'])
         if model.get('local', 'gin') != 'gin':
             name += f"_local-{model['local']}"
     out_dir = results.run_dir(cfg, name)
@@ -347,8 +353,9 @@ def main(cfg):
     results.save_config(cfg, out_dir)
     splits = ('train', 'val') if mode == 'tune' else data.SPLITS   # a search never reads the test snapshot
     graphs, col_sets, node_dim = data.load_graphs(cfg['paths']['data'], cfg['gfp_sheet'], splits)
+    labels = None
     if cfg['setting'] == 'transductive':
-        data.use_whole_graph(graphs, cfg['paths']['data'], cfg['later_days'])
+        labels = data.use_whole_graph(graphs, cfg['paths']['data'], cfg['later_days'], cfg['split'])
     if model['kind'] == 'gnn':
         node_dim = data.set_node_encoding(graphs, cfg['node_encoding'], cfg['paths']['data'])
         if hp['port_numbers']:
@@ -357,7 +364,7 @@ def main(cfg):
     if mode == 'rescore':
         return rescore_gnn(cfg, name, out_dir, graphs, col_sets, node_dim, recipe_of(hp))
     if mode == 'explain':
-        return explain_attempts(cfg, name, out_dir, graphs, col_sets, node_dim)
+        return explain_attempts(cfg, name, out_dir, graphs, col_sets, node_dim, labels)
     if mode == 'train' and model['kind'] == 'tabular':
         return train_lightgbm(cfg, name, out_dir, graphs, col_sets)
     if mode == 'train':
