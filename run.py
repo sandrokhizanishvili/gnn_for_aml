@@ -6,6 +6,7 @@
     python run.py model=gin feature_config=c5 setting=transductive later_days=true   the same + the days after the cutoff
     python run.py model=gin feature_config=c5 setting=transductive later_days=true split=random_transactions   the same, random split
     python run.py model=gin feature_config=c5 setting=transductive later_days=true split=random_attempts   the same, whole attempts
+    python run.py model=gin feature_config=c5 setting=transductive later_days=true split=communities   the same, whole communities
     python run.py -m tuning=gnn/search machine=leonardo             the GNN search: 4 workers per (model, feature_config)
     python run.py -m tuning=gnn/final machine=leonardo              the 5-seed retrain of every frozen winner
     python run.py -m tuning=lightgbm/search                         the LightGBM search (one job; same with mlp)
@@ -333,9 +334,9 @@ def main(cfg):
                                              and cfg['node_encoding'] == 'none'), \
         'setting=transductive runs a GNN in mode train or explain without a node encoding; every other run is setting=inductive'
     assert not cfg['later_days'] or cfg['setting'] == 'transductive', 'later_days=true needs setting=transductive'
-    assert cfg['split'] == 'temporal' or (cfg['split'] in ('random_transactions', 'random_attempts') and cfg['setting'] == 'transductive'
-                                          and cfg['dataset']['name'] == 'hi_small'), \
-        'split=random_transactions and split=random_attempts need setting=transductive on HI-Small; every other run is split=temporal'
+    assert cfg['split'] == 'temporal' or (cfg['split'] in ('random_transactions', 'random_attempts', 'communities')
+                                          and cfg['setting'] == 'transductive' and cfg['dataset']['name'] == 'hi_small'), \
+        'split=random_transactions, random_attempts and communities need setting=transductive on HI-Small; every other run is split=temporal'
     if model['kind'] == 'tabular':
         assert mode != 'train' or 'params' in hp, f"mode train needs fixed values (hyperparameters=lightgbm/fixed); a search runs as tuning={model['name']}/search, then tuning={model['name']}/final"
         assert cfg['node_encoding'] == 'none', 'the tabular models use the 6 entity one-hots only'

@@ -60,8 +60,11 @@ the map of the folders are in the parent `../CLAUDE.md`.
   and its features stay those of the temporal run. `split=random_attempts` is that split with every laundering
   attempt of the patterns file moved whole into one split, 60 / 20 / 20 of the attempts of each typology (the
   `attempts` argument of `random_split`, run name suffix `_split-random-attempts`); every other transaction keeps its
-  split of `random_transactions`, which must stay bit-identical. The transductive setting runs a GNN in mode train
-  and explain only. Another split (by community) is a new decision, not a flag.
+  split of `random_transactions`, which must stay bit-identical. `split=communities` puts every community of accounts
+  whole into one split and scores a transaction in the split of its sender (`community_split`, run name suffix
+  `_split-communities`). The communities (Louvain) are computed once by `prepare_data.py step=communities` into
+  `communities.pt`, from the transactions before the cutoff; no run computes them again, so every run and machine has
+  the same split. The transductive setting runs a GNN in mode train and explain only.
 - **Later days: neighbours only, nothing retrained.** `prepare_data.py step=later_days` writes `later_days.pt` (the
   1,108 transactions after the cutoff with the features of the graph files, the laundering attempts of the patterns
   file); `add_later_days` in `pipeline/data.py` appends them to the test graph in memory. `mode=rescore` (a trained

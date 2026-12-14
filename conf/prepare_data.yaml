@@ -7,7 +7,7 @@ defaults:
   - dataset: hi_small
   - machine: local
 
-step: all                     # all | graphs | rwpe | gfp_tuned | later_days (only when named)
+step: all                     # all | graphs | rwpe | gfp_tuned | later_days, communities (these two only when named)
 raw: ${paths.data}/raw        # HI-Small_Trans.csv and HI-Small_accounts.csv
 cutoff: '2022-09-11'          # keep Timestamp < cutoff (the 10 "real" days; the 8 later days hold only pattern completions)
 split: [0.6, 0.8]             # temporal split: row fractions where train ends and val ends

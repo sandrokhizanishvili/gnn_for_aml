@@ -4,15 +4,17 @@
     python prepare_data.py step=rwpe          one step; each step skips files that already exist
     python prepare_data.py dataset=elliptic   the Elliptic++ graphs, from its raw files in data/elliptic/raw
     python prepare_data.py step=later_days    the transactions after the cutoff, for mode rescore / explain of run.py
+    python prepare_data.py step=communities   the communities of accounts, for split=communities of run.py
 
 Writes under paths.data: train/val/test_graph.pt, feature_meta.json, rwpe/rwpe_k<k>_<split>.pt,
-gfp_variants/tuned.npy + tuned_cols.json, later_days.pt. Same operations and order as the thesis notebooks, so the
-files come out identical.'''
+gfp_variants/tuned.npy + tuned_cols.json, later_days.pt, communities.pt. Same operations and order as the thesis
+notebooks, so the files come out identical.'''
 import json
 import os
 import subprocess
 
 import hydra
+import networkx as nx
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
@@ -288,6 +290,22 @@ def step_later_days(cfg, out):
           f"{len(x) - old.num_nodes} new accounts, {len(typologies)} laundering attempts -> {out}/later_days.pt")
 
 
+def step_communities(cfg, out):
+    '''Louvain communities (Blondel et al. 2008) of the accounts, from the transactions before the cutoff: two accounts
+    are tied by their number of transactions -> communities.pt, the community of every account.'''
+    graph = torch.load(f'{out}/test_graph.pt', weights_only=False)
+    src, dst = graph.edge_index[:, graph.edge_index[0] != graph.edge_index[1]].numpy()
+    pairs, weight = np.unique(np.stack([np.minimum(src, dst), np.maximum(src, dst)]), axis=1, return_counts=True)
+    accounts = nx.Graph()
+    accounts.add_nodes_from(range(graph.num_nodes))
+    accounts.add_weighted_edges_from(zip(*pairs.tolist(), weight.tolist()))
+    community = torch.empty(graph.num_nodes, dtype=torch.long)
+    for k, members in enumerate(nx.community.louvain_communities(accounts, seed=0)):
+        community[list(members)] = k
+    torch.save(community, f'{out}/communities.pt')
+    print(f'communities: {int(community.max()) + 1:,} of {graph.num_nodes:,} accounts -> {out}/communities.pt')
+
+
 @hydra.main(config_path='conf', config_name='prepare_data', version_base=None)
 def main(cfg):
     cfg = OmegaConf.to_container(cfg, resolve=True)
@@ -298,13 +316,15 @@ def main(cfg):
     if cfg['dataset']['name'] == 'elliptic':
         steps = ('graphs',)   # the Elliptic++ grid uses neither rwpe nor the tuned sheet
     done = {'graphs': f'{out}/test_graph.pt', 'rwpe': f"{out}/rwpe/rwpe_k{max(cfg['rwpe']['k'])}_test.pt",
-            'gfp_tuned': f'{out}/gfp_variants/tuned.npy', 'later_days': f'{out}/later_days.pt'}
+            'gfp_tuned': f'{out}/gfp_variants/tuned.npy', 'later_days': f'{out}/later_days.pt',
+            'communities': f'{out}/communities.pt'}
     for step in steps:
         if os.path.exists(done[step]):
             print(f'{step}: {done[step]} exists, skipping')
             continue
         print(f'=== {step} -> {out}', flush=True)
-        {'graphs': step_graphs, 'rwpe': step_rwpe, 'gfp_tuned': step_gfp_tuned, 'later_days': step_later_days}[step](cfg, out)
+        {'graphs': step_graphs, 'rwpe': step_rwpe, 'gfp_tuned': step_gfp_tuned, 'later_days': step_later_days,
+         'communities': step_communities}[step](cfg, out)
 
 
 if __name__ == '__main__':

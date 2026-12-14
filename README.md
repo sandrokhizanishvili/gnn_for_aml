@@ -88,6 +88,7 @@ The result is in `outputs/train/gin/gin_mp-base_readout-full_dir-in/seed-42/resu
 | Grid, transductive with the later days | add `setting=transductive later_days=true` | `outputs/train/<model>/*_transductive_later-days/` |
 | Grid, the same with a random split of the transactions | add `setting=transductive later_days=true split=random_transactions` | `outputs/train/<model>/*_split-random-transactions/` |
 | Grid, the same with every laundering attempt whole in one split | add `setting=transductive later_days=true split=random_attempts` | `outputs/train/<model>/*_split-random-attempts/` |
+| Grid, the same with every community of accounts whole in one split | `python prepare_data.py step=communities` once (`data/communities.pt`), then add `setting=transductive later_days=true split=communities` | `outputs/train/<model>/*_split-communities/` |
 | GNNExplainer for a transductive run | its command with `mode=explain`, e.g. `python run.py -m mode=explain setting=transductive later_days=false,true model=pna,gin feature_config=c2` | `outputs/explain/<model>/` |
 | Grid, five seeds | add `seed=42,43,44,45,46` | `outputs/train/<model>/<run>/seed-<s>/` |
 | Node encoding (8 runs) | `python run.py -m model=gin,pna,gat,transformer feature_config=c4,c5 node_encoding=rwpe16` | `outputs/train/<model>/*_enc-rwpe16/` |
@@ -191,6 +192,7 @@ The notebooks of runs made without the speed settings pass the old values (`SPEE
 | `first_last_inductive_transductive.ipynb` | test PR-AUC of the first and last transaction of a laundering attempt, inductive and transductive runs on c2 |
 | `later_days_results.ipynb` | the later days. A, inductive: the trained grid scored without and with them, Shapley values, GNNExplainer weights and pictures. B, transductive: PNA and GIN (c2) trained without and with them, detection per typology, GNNExplainer weights and pictures |
 | `random_split_results.ipynb` | scores of the random-split grid, GNNExplainer weights by the split of the neighbour, pictures |
+| `community_split.ipynb` | the communities of accounts and the split built from them: sizes, the three splits, transactions between splits, laundering attempts, the four splits side by side |
 
 `thesis_figures.mplstyle` is the matplotlib style of every thesis figure. `explanation_pictures.py` draws the GNNExplainer
 pictures of `later_days_results.ipynb` and `random_split_results.ipynb`.
@@ -251,14 +253,14 @@ pictures of `later_days_results.ipynb` and `random_split_results.ipynb`.
   memory.
   `later_days=true` needs `setting=transductive`.
 
-**Random splits** (`split`, default `temporal`; the two random values need `setting=transductive`)
+**Other splits** (`split`, default `temporal`; every other value needs `setting=transductive`)
 
-| | `split=temporal` | `split=random_transactions` | `split=random_attempts` |
-|---|---|---|---|
-| Scored edges per split | 60 / 20 / 20 by time | 60 / 20 / 20 at random, laundering and licit edges divided apart | the same, then every laundering attempt goes whole to one split: 60 / 20 / 20 of the attempts of each typology |
-| Laundering rate, train / validation / test | 0.075% / 0.107% / 0.113% | 0.089% in each | 0.085% / 0.098% / 0.093% |
-| Attempts with two or more transactions kept whole in one split | 152 of 305 | 50 of 305 | all 305 |
-| Graph, features, later days | | the same; a later edge is never scored | the same |
+| | `split=temporal` | `split=random_transactions` | `split=random_attempts` | `split=communities` |
+|---|---|---|---|---|
+| Scored edges per split | 60 / 20 / 20 by time | 60 / 20 / 20 at random, laundering and licit edges divided apart | the same, then every laundering attempt goes whole to one split: 60 / 20 / 20 of the attempts of each typology | every community of accounts goes whole to one split; an edge is scored in the split of its sender: 57 / 21 / 22 |
+| Laundering rate, train / validation / test | 0.075% / 0.107% / 0.113% | 0.089% in each | 0.085% / 0.098% / 0.093% | 0.091% / 0.101% / 0.071% |
+| Attempts with two or more transactions kept whole in one split | 152 of 305 | 50 of 305 | all 305 | 148 of 305 |
+| Graph, features, later days | | the same; a later edge is never scored | the same | the same |
 
 - One fixed random split for every run. Its unit is the transaction, or with `random_attempts` the laundering
   attempt of the patterns file (363 attempts before the cutoff, 2,554 of the 4,522 laundering transactions; the
@@ -266,6 +268,11 @@ pictures of `later_days_results.ipynb` and `random_split_results.ipynb`.
 - The scores of `random_transactions` are optimistic on purpose: transactions of one laundering attempt fall into
   different splits, and the two bank-risk columns keep the labels of the first 60% of rows by time.
   `random_attempts` removes the first cause only. Neither is comparable like for like with the temporal runs.
+- `split=communities`: the communities are those of the Louvain method (Blondel et al. 2008) on the accounts, two
+  accounts tied by their number of transactions before the cutoff (`prepare_data.py step=communities`, once; every run
+  reads `data/communities.pt`). In a fixed random order the communities fill train, then validation, then test. An
+  account sends all its transactions in one split. 4% of the transactions link accounts of two splits, among them a
+  quarter of the laundering ones; the laundering rate differs between the splits.
 - `mode=explain` with these options explains the test transactions of every laundering attempt with two or more
   transactions, in the graph the model was trained on.
 
@@ -441,7 +448,7 @@ pipeline/
   lightgbm/              model.py, train.py, tune.py
   mlp/                   model.py, train.py, tune.py
 notebooks/               see "Notebooks"
-data/                    not versioned: raw/, the graph files, rwpe/, gfp_variants/, later_days.pt, elliptic/
+data/                    not versioned: raw/, the graph files, rwpe/, gfp_variants/, later_days.pt, communities.pt, elliptic/
 outputs/                 not versioned: see "Outputs"
 ```
 
