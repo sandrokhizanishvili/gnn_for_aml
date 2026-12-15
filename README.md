@@ -192,7 +192,7 @@ The notebooks of runs made without the speed settings pass the old values (`SPEE
 | `first_last_inductive_transductive.ipynb` | test PR-AUC of the first and last transaction of a laundering attempt, inductive and transductive runs on c2 |
 | `later_days_results.ipynb` | the later days. A, inductive: the trained grid scored without and with them, Shapley values, GNNExplainer weights and pictures. B, transductive: PNA and GIN (c2) trained without and with them, detection per typology, GNNExplainer weights and pictures |
 | `random_split_results.ipynb` | scores of the random-split grid, GNNExplainer weights by the split of the neighbour, pictures |
-| `community_split.ipynb` | the communities of accounts and the split built from them: sizes, the three splits, transactions between splits, laundering attempts, the four splits side by side |
+| `community_split.ipynb` | the communities of accounts and the split built from them: sizes, the three splits, transactions between splits, laundering attempts, the four splits side by side, Louvain against Leiden (needs `igraph`, `leidenalg`) |
 
 `thesis_figures.mplstyle` is the matplotlib style of every thesis figure. `explanation_pictures.py` draws the GNNExplainer
 pictures of `later_days_results.ipynb` and `random_split_results.ipynb`.

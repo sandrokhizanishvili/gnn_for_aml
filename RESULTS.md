@@ -1,8 +1,8 @@
 # Results
 
-Test scores of every finished experiment in this repository; their train and validation scores are in section 13.
-Data: IBM AML HI-Small, split in time 60 / 20 / 20 (sections 1 to 7 and 9 to 11) or at random (section 12);
-Elliptic++ in section 8.
+Test scores of every finished experiment in this repository; their train and validation scores are in section 14.
+Data: IBM AML HI-Small, split in time 60 / 20 / 20 (sections 1 to 7 and 9 to 11), at random (sections 12 and 13) or
+by community (section 15); Elliptic++ in section 8.
 
 How to read the tables:
 - Every score is in percent (61.3 means 0.613), on the test split unless the table says otherwise.
@@ -690,7 +690,137 @@ All four metrics:
 | c7 | Transformer | 26.3 | 33.3 | 21.7 | 18.5 |
 | c7 | PNA | 36.2 | 53.4 | 27.4 | 30.3 |
 
-## 13. Train and validation scores
+## 13. Transductive with a random split of the laundering attempts
+
+`outputs/train/<model>/<run>_transductive_later-days_split-random-attempts/`. The split of section 12 with every
+laundering attempt of the patterns file moved whole into one split: the 363 attempts before the cutoff are divided
+60 / 20 / 20 within each typology (212 / 73 / 78 attempts). Every other transaction keeps its split of section 12.
+Laundering per split: 2,575 / 999 / 948 (0.085% / 0.098% / 0.093%). No attempt now has labelled transactions in both
+training and test. Message passing still runs over all edges, so a test transaction still sees the rest of its
+attempt as neighbours, only without labels. The test set differs from section 12 only in the attempt transactions.
+
+Test PR-AUC, change against section 12 in brackets:
+
+| Config | Message passing | Classifier | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|---|---|
+| c1 | none | base | 41.0 (−0.4) | 34.8 (−0.8) | 34.5 (−0.6) | 46.5 (+3.4) |
+| c2 | base | base | 55.5 (+1.1) | 43.3 (−0.8) | 57.9 (+1.6) | 60.4 (+2.2) |
+| c3 | none | base + GFP | 48.6 (+0.6) | 44.6 (+1.4) | 43.2 (+0.7) | 48.9 (+0.5) |
+| c4 | base + GFP | base + GFP | 56.2 (−0.2) | 49.9 (0.0) | 60.1 (+2.8) | 60.8 (+0.7) |
+| c5 | base | base + GFP | 56.5 (+0.8) | 48.9 (+0.2) | 59.1 (+1.9) | 60.8 (+1.5) |
+| c6 | base | GFP | 51.9 (+3.8) | 39.4 (+5.7) | 54.1 (+2.7) | 59.5 (+3.7) |
+| c7 | none | GFP | 27.0 (+2.0) | 20.2 (+3.2) | 20.7 (+2.2) | 32.9 (+2.7) |
+
+- Keeping attempts whole does not lower the scores. Test PR-AUC is higher than in section 12 in 23 of 28 runs; mean
+  change GIN +1.1, GATv2 +1.3, Transformer +1.6, PNA +2.1, mostly within the seed noise. Against section 11 (split
+  in time) it is higher in 27 of 28 runs.
+- Part of the rise comes from the test set: 565 of its 948 laundering transactions (59.6%) belong to an attempt,
+  against 522 of 905 (57.7%) in section 12, and the model catches almost only those (table below).
+- Train, validation and test score alike (PNA c2 PR-AUC: 58.8 / 62.1 / 60.4).
+- The best run is PNA c5 (60.8; PNA c4 rounds to the same), 0.7 above the best run of section 12 (PNA c4, 60.1):
+  within the seed noise.
+
+Test laundering transactions in an attempt of any size or in none (c2; caught = above the validation threshold):
+
+| | Transactions, section 12 / 13 | Caught GIN, 12 / 13 | Caught PNA, 12 / 13 |
+|---|---|---|---|
+| In an attempt | 522 / 565 | 80.7 / 78.6 | 88.1 / 86.0 |
+| In no attempt | 383 / 383 | 0.0 / 0.3 | 0.8 / 1.6 |
+
+- Attempt transactions are caught as often as in section 12. Over the 28 runs the share caught changes by +0.1 on
+  average (−5.6 to +7.5). So the scores of section 12 did not come from labelled transactions of the same attempt
+  in training. The model may still use the unlabelled rest of the attempt in message passing; this split cannot rule
+  that out.
+- Laundering outside every attempt is almost never caught (at most 1.6% in any run), so recall cannot go much above
+  60%.
+- By typology (c2, PNA), the share of attempt transactions caught goes from 68% (STACK) and 71% (BIPARTITE) to 98%
+  (FAN-OUT).
+- The same table in counts (c2, section 12 / 13): in an attempt GIN 421 / 444, PNA 460 / 486 caught; in no attempt
+  GIN 0 / 1, PNA 3 / 6. Over all 28 runs, at most 4 of the 383 in no attempt are caught in any run of section 12 and
+  at most 6 in section 13.
+
+Laundering transactions in an attempt, per split (`edge_id` in `attempts` of `data/later_days.pt`):
+
+| Split | Training | Validation | Test |
+|---|---|---|---|
+| Section 12 | 1,516 of 2,713 (55.9%) | 516 of 904 (57.1%) | 522 of 905 (57.7%) |
+| Section 13 | 1,378 of 2,575 (53.5%) | 611 of 999 (61.2%) | 565 of 948 (59.6%) |
+
+PR-AUC on the attempt transactions: every licit transaction of the split and its laundering transactions in an
+attempt, the laundering in no attempt left out; from `predictions.csv` (column `prob`) of each run.
+
+| Config | Operator | Section 12, train / test | Section 13, train / test |
+|---|---|---|---|
+| c1 | GIN | 65.3 / 65.5 | 62.1 / 62.7 |
+| c1 | GATv2 | 53.4 / 57.2 | 51.8 / 54.1 |
+| c1 | Transformer | 52.6 / 56.5 | 51.7 / 53.6 |
+| c1 | PNA | 67.4 / 67.6 | 67.3 / 70.7 |
+| c2 | GIN | 85.1 / 83.3 | 84.9 / 82.5 |
+| c2 | GATv2 | 66.8 / 70.2 | 64.3 / 66.9 |
+| c2 | Transformer | 88.4 / 85.4 | 87.6 / 85.4 |
+| c2 | PNA | 90.4 / 88.8 | 90.3 / 88.3 |
+| c3 | GIN | 76.4 / 75.9 | 74.9 / 74.5 |
+| c3 | GATv2 | 70.6 / 69.3 | 68.3 / 69.5 |
+| c3 | Transformer | 69.1 / 68.2 | 66.4 / 67.3 |
+| c3 | PNA | 76.1 / 75.8 | 73.0 / 74.6 |
+| c4 | GIN | 90.8 / 85.4 | 90.7 / 82.3 |
+| c4 | GATv2 | 82.4 / 79.2 | 81.3 / 77.2 |
+| c4 | Transformer | 93.8 / 86.8 | 93.9 / 88.1 |
+| c4 | PNA | 95.2 / 91.3 | 93.4 / 88.8 |
+| c5 | GIN | 88.3 / 85.5 | 86.5 / 83.8 |
+| c5 | GATv2 | 79.2 / 77.3 | 75.5 / 75.7 |
+| c5 | Transformer | 90.3 / 86.9 | 89.2 / 87.0 |
+| c5 | PNA | 93.2 / 89.4 | 92.5 / 89.6 |
+| c6 | GIN | 79.4 / 73.7 | 77.7 / 77.8 |
+| c6 | GATv2 | 57.4 / 53.8 | 55.1 / 60.9 |
+| c6 | Transformer | 83.7 / 78.4 | 82.6 / 80.2 |
+| c6 | PNA | 89.2 / 83.9 | 88.0 / 87.7 |
+| c7 | GIN | 42.7 / 38.3 | 39.8 / 40.5 |
+| c7 | GATv2 | 29.4 / 27.2 | 23.4 / 31.4 |
+| c7 | Transformer | 32.9 / 29.6 | 24.7 / 32.0 |
+| c7 | PNA | 52.8 / 46.5 | 46.9 / 49.0 |
+
+- Keeping attempts whole does not lower the test score on the attempt transactions: from section 12 to 13 it changes
+  by +0.2 on average (from the rounded values: −3.3 to +7.1; higher in 13 runs, equal in 1, lower in 14). No sign
+  that the models of section 12 relied on labelled transactions of the same attempt in training.
+- Training PR-AUC is below test in 25 of 28 runs of section 13 because training holds fewer attempt transactions
+  (53.5% of its laundering against 59.6%). On the attempt transactions alone, train minus test is +0.1 on average
+  in section 13 (higher in 13 of 28) and +2.3 in section 12 (higher in 23 of 28).
+
+All four metrics:
+
+| Config | Operator | F1 | Precision | Recall | PR-AUC |
+|---|---|---|---|---|---|
+| c1 | GIN | 46.6 | 62.8 | 37.0 | 41.0 |
+| c1 | GATv2 | 40.8 | 61.3 | 30.6 | 34.8 |
+| c1 | Transformer | 39.6 | 59.1 | 29.7 | 34.5 |
+| c1 | PNA | 53.8 | 78.4 | 40.9 | 46.5 |
+| c2 | GIN | 60.5 | 85.2 | 46.9 | 55.5 |
+| c2 | GATv2 | 47.4 | 60.5 | 38.9 | 43.3 |
+| c2 | Transformer | 62.4 | 81.0 | 50.7 | 57.9 |
+| c2 | PNA | 65.1 | 87.4 | 51.9 | 60.4 |
+| c3 | GIN | 52.0 | 78.3 | 38.9 | 48.6 |
+| c3 | GATv2 | 48.3 | 65.1 | 38.4 | 44.6 |
+| c3 | Transformer | 47.6 | 59.0 | 39.9 | 43.2 |
+| c3 | PNA | 53.3 | 72.5 | 42.2 | 48.9 |
+| c4 | GIN | 62.1 | 88.3 | 47.9 | 56.2 |
+| c4 | GATv2 | 54.8 | 72.2 | 44.2 | 49.9 |
+| c4 | Transformer | 64.1 | 89.0 | 50.1 | 60.1 |
+| c4 | PNA | 64.5 | 89.2 | 50.5 | 60.8 |
+| c5 | GIN | 61.3 | 84.0 | 48.2 | 56.5 |
+| c5 | GATv2 | 52.6 | 66.8 | 43.4 | 48.9 |
+| c5 | Transformer | 63.3 | 84.9 | 50.4 | 59.1 |
+| c5 | PNA | 64.9 | 85.4 | 52.3 | 60.8 |
+| c6 | GIN | 56.6 | 78.8 | 44.2 | 51.9 |
+| c6 | GATv2 | 45.3 | 55.8 | 38.1 | 39.4 |
+| c6 | Transformer | 58.3 | 78.3 | 46.4 | 54.1 |
+| c6 | PNA | 62.3 | 78.0 | 51.9 | 59.5 |
+| c7 | GIN | 32.1 | 39.2 | 27.2 | 27.0 |
+| c7 | GATv2 | 28.6 | 32.7 | 25.4 | 20.2 |
+| c7 | Transformer | 29.4 | 35.6 | 25.0 | 20.7 |
+| c7 | PNA | 36.8 | 44.8 | 31.2 | 32.9 |
+
+## 14. Train and validation scores
 
 The runs of the test tables above, read from the same `results.json` files. In the grids each cell is
 train / validation.
@@ -698,7 +828,8 @@ train / validation.
 - The best epoch and the threshold were chosen on validation, so validation scores are slightly optimistic. Test
   is the score to compare.
 - On HI-Small, validation and test hold more laundering (0.107% and 0.113% of transactions) than train (0.075%), so
-  precision and PR-AUC can be higher on validation than on train. In section 12 every split holds 0.089%.
+  precision and PR-AUC can be higher on validation than on train. In section 12 every split holds 0.089%; in
+  section 13, 0.085% / 0.098% / 0.093%; in section 15, 0.091% / 0.101% / 0.071%.
 - Section 10 has no rows: it trains nothing and uses the models of section 2.
 
 ### Section 1: baselines without a graph
@@ -999,6 +1130,152 @@ Its LightGBM table above already shows all three splits.
 | c7 | GATv2 | 26.6 / 24.8 | 34.9 / 33.1 | 21.5 / 19.8 | 18.2 / 16.3 |
 | c7 | Transformer | 27.9 / 25.6 | 33.8 / 32.4 | 23.8 / 21.1 | 20.6 / 17.6 |
 | c7 | PNA | 39.5 / 38.6 | 59.1 / 58.3 | 29.7 / 28.9 | 34.3 / 30.6 |
+
+### Section 13: transductive with a random split of the laundering attempts
+
+| Config | Operator | F1 | Precision | Recall | PR-AUC |
+|---|---|---|---|---|---|
+| c1 | GIN | 44.3 / 47.4 | 60.6 / 65.0 | 34.9 / 37.2 | 37.8 / 41.9 |
+| c1 | GATv2 | 37.8 / 41.6 | 57.9 / 62.2 | 28.1 / 31.2 | 30.7 / 35.4 |
+| c1 | Transformer | 37.0 / 41.5 | 56.3 / 63.2 | 27.5 / 30.8 | 30.7 / 35.1 |
+| c1 | PNA | 47.8 / 54.6 | 71.3 / 78.3 | 36.0 / 41.9 | 41.1 / 46.6 |
+| c2 | GIN | 58.3 / 62.3 | 83.5 / 86.2 | 44.7 / 48.7 | 54.1 / 57.3 |
+| c2 | GATv2 | 42.9 / 49.1 | 54.9 / 62.2 | 35.3 / 40.5 | 38.7 / 44.7 |
+| c2 | Transformer | 58.8 / 63.5 | 79.2 / 80.9 | 46.8 / 52.3 | 56.4 / 59.6 |
+| c2 | PNA | 61.7 / 65.7 | 84.6 / 84.9 | 48.5 / 53.6 | 58.8 / 62.1 |
+| c3 | GIN | 49.5 / 53.9 | 77.6 / 79.9 | 36.3 / 40.6 | 45.7 / 49.6 |
+| c3 | GATv2 | 46.1 / 50.5 | 64.9 / 69.5 | 35.8 / 39.6 | 40.7 / 45.6 |
+| c3 | Transformer | 45.2 / 50.1 | 58.3 / 63.2 | 36.9 / 41.4 | 39.5 / 44.3 |
+| c3 | PNA | 49.3 / 53.8 | 71.2 / 74.2 | 37.7 / 42.2 | 44.8 / 50.2 |
+| c4 | GIN | 61.7 / 62.6 | 88.0 / 87.0 | 47.5 / 48.8 | 61.4 / 56.8 |
+| c4 | GATv2 | 53.2 / 55.1 | 73.0 / 74.8 | 41.9 / 43.6 | 49.4 / 51.5 |
+| c4 | Transformer | 63.2 / 64.3 | 89.1 / 87.6 | 49.0 / 50.9 | 62.7 / 60.6 |
+| c4 | PNA | 62.4 / 65.1 | 88.6 / 88.8 | 48.2 / 51.5 | 61.3 / 61.8 |
+| c5 | GIN | 58.7 / 62.7 | 84.0 / 84.6 | 45.1 / 49.8 | 55.7 / 57.8 |
+| c5 | GATv2 | 49.6 / 53.9 | 65.6 / 68.4 | 39.8 / 44.4 | 45.5 / 49.7 |
+| c5 | Transformer | 59.9 / 63.9 | 84.5 / 85.2 | 46.4 / 51.2 | 58.1 / 60.1 |
+| c5 | PNA | 61.7 / 65.4 | 84.9 / 84.5 | 48.5 / 53.4 | 60.3 / 62.8 |
+| c6 | GIN | 52.2 / 56.2 | 76.3 / 79.1 | 39.7 / 43.5 | 49.2 / 50.6 |
+| c6 | GATv2 | 40.8 / 44.2 | 53.2 / 57.5 | 33.1 / 35.9 | 33.4 / 36.5 |
+| c6 | Transformer | 55.5 / 59.5 | 79.1 / 81.7 | 42.8 / 46.8 | 52.8 / 55.2 |
+| c6 | PNA | 58.9 / 63.2 | 77.0 / 80.7 | 47.7 / 52.0 | 57.2 / 59.4 |
+| c7 | GIN | 29.9 / 31.9 | 35.8 / 39.1 | 25.7 / 26.9 | 24.8 / 24.8 |
+| c7 | GATv2 | 22.1 / 24.6 | 24.9 / 29.4 | 19.8 / 21.1 | 14.3 / 14.5 |
+| c7 | Transformer | 22.9 / 25.6 | 27.0 / 32.5 | 19.9 / 21.1 | 15.3 / 15.3 |
+| c7 | PNA | 35.2 / 38.1 | 43.6 / 48.0 | 29.6 / 31.6 | 29.8 / 30.6 |
+
+### Section 15: transductive with a split by community
+
+| Config | Operator | F1 | Precision | Recall | PR-AUC |
+|---|---|---|---|---|---|
+| c1 | GIN | 50.7 / 42.1 | 71.1 / 66.3 | 39.4 / 30.9 | 46.0 / 35.1 |
+| c1 | GATv2 | 42.0 / 39.5 | 56.0 / 56.9 | 33.6 / 30.2 | 37.3 / 30.0 |
+| c1 | Transformer | 39.2 / 39.0 | 61.6 / 63.4 | 28.7 / 28.2 | 35.2 / 30.6 |
+| c1 | PNA | 52.9 / 43.5 | 76.7 / 70.7 | 40.3 / 31.4 | 47.1 / 36.7 |
+| c2 | GIN | 64.1 / 53.0 | 85.1 / 78.6 | 51.4 / 40.0 | 60.8 / 44.9 |
+| c2 | GATv2 | 50.8 / 42.5 | 68.5 / 65.0 | 40.3 / 31.6 | 46.9 / 35.9 |
+| c2 | Transformer | 64.9 / 54.7 | 82.7 / 79.1 | 53.4 / 41.8 | 63.3 / 49.2 |
+| c2 | PNA | 66.4 / 56.4 | 84.3 / 81.6 | 54.8 / 43.0 | 65.6 / 50.3 |
+| c3 | GIN | 55.5 / 47.2 | 75.3 / 70.7 | 43.9 / 35.4 | 53.0 / 41.0 |
+| c3 | GATv2 | 50.7 / 44.3 | 67.2 / 63.5 | 40.7 / 34.0 | 46.7 / 37.8 |
+| c3 | Transformer | 50.2 / 43.9 | 62.2 / 58.9 | 42.0 / 34.9 | 46.0 / 37.2 |
+| c3 | PNA | 57.7 / 47.7 | 80.2 / 72.9 | 45.0 / 35.5 | 53.6 / 42.0 |
+| c4 | GIN | 67.1 / 55.0 | 85.1 / 79.7 | 55.4 / 42.0 | 67.5 / 47.6 |
+| c4 | GATv2 | 59.6 / 48.5 | 80.0 / 75.2 | 47.5 / 35.8 | 57.2 / 41.9 |
+| c4 | Transformer | 67.3 / 56.6 | 91.5 / 88.1 | 53.2 / 41.7 | 69.2 / 50.1 |
+| c4 | PNA | 68.0 / 57.4 | 84.9 / 80.3 | 56.6 / 44.7 | 69.7 / 51.8 |
+| c5 | GIN | 65.0 / 54.5 | 85.0 / 79.3 | 52.6 / 41.6 | 62.7 / 47.7 |
+| c5 | GATv2 | 56.2 / 47.2 | 73.7 / 67.5 | 45.4 / 36.2 | 53.4 / 41.4 |
+| c5 | Transformer | 65.5 / 55.3 | 85.8 / 82.2 | 52.9 / 41.7 | 64.3 / 49.3 |
+| c5 | PNA | 67.0 / 57.4 | 87.9 / 85.4 | 54.1 / 43.2 | 66.1 / 51.6 |
+| c6 | GIN | 58.1 / 46.0 | 74.4 / 65.4 | 47.6 / 35.5 | 54.3 / 38.4 |
+| c6 | GATv2 | 46.8 / 37.6 | 58.6 / 50.9 | 38.9 / 29.8 | 39.7 / 29.1 |
+| c6 | Transformer | 60.3 / 50.3 | 76.2 / 70.9 | 49.9 / 39.0 | 59.0 / 44.2 |
+| c6 | PNA | 65.8 / 55.1 | 86.0 / 80.4 | 53.3 / 41.9 | 65.2 / 48.7 |
+| c7 | GIN | 37.3 / 28.4 | 42.7 / 36.1 | 33.1 / 23.4 | 32.9 / 20.5 |
+| c7 | GATv2 | 27.2 / 21.7 | 28.2 / 24.8 | 26.2 / 19.4 | 20.4 / 11.6 |
+| c7 | Transformer | 27.4 / 22.2 | 28.2 / 25.2 | 26.6 / 19.8 | 20.6 / 12.9 |
+| c7 | PNA | 42.6 / 32.9 | 56.5 / 52.9 | 34.1 / 23.9 | 37.1 / 26.3 |
+
+## 15. Transductive with a split by community
+
+`outputs/train/<model>/<run>_transductive_later-days_split-communities/`. The accounts are grouped into communities
+(Louvain, `EXPERIMENTS.md` "Transductive with a split by community"); every community goes whole to training,
+validation or test, and a transaction is scored in the split of its sender. Graph, features and later days as in
+sections 11 to 13. Scored transactions per split: 2,909,545 / 1,070,156 / 1,097,536; laundering 2,659 / 1,085 / 778
+(0.091% / 0.101% / 0.071%). Message passing still runs over all edges, also the 207,169 that link accounts of two
+splits. Laundering crosses splits far more often than licit transactions do: 284 of the 778 test laundering
+transactions go to an account of another split, against 39,416 of the 1,096,758 licit ones.
+
+Test PR-AUC, change against section 13 in brackets:
+
+| Config | Message passing | Classifier | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|---|---|
+| c1 | none | base | 37.3 (−3.7) | 34.4 (−0.4) | 32.6 (−1.8) | 41.0 (−5.5) |
+| c2 | base | base | 47.4 (−8.1) | 38.1 (−5.2) | 51.2 (−6.7) | 54.4 (−6.0) |
+| c3 | none | base + GFP | 42.8 (−5.8) | 38.6 (−6.0) | 37.7 (−5.5) | 45.2 (−3.7) |
+| c4 | base + GFP | base + GFP | 48.8 (−7.5) | 43.5 (−6.4) | 51.7 (−8.4) | 54.1 (−6.6) |
+| c5 | base | base + GFP | 48.3 (−8.2) | 42.7 (−6.2) | 50.8 (−8.2) | 55.0 (−5.8) |
+| c6 | base | GFP | 40.1 (−11.8) | 28.9 (−10.5) | 45.4 (−8.7) | 52.6 (−6.9) |
+| c7 | none | GFP | 18.9 (−8.0) | 10.2 (−10.0) | 10.5 (−10.1) | 26.0 (−6.9) |
+
+- Every run scores lower than in section 13 (28 of 28, by 0.4 to 11.8 points); mean change GIN −7.6, GATv2 −6.4,
+  Transformer −7.1, PNA −5.9.
+- Not like for like: the test split holds less laundering (0.071% against 0.093%), and less of it belongs to an
+  attempt (410 of 778, 52.7%, against 565 of 948, 59.6%). Both lower PR-AUC and recall with the same model.
+- PNA is the best operator on every configuration; the best run is PNA c5 (55.0).
+- Training scores above validation and test in all 28 runs (PNA c2 PR-AUC: 65.6 / 50.3 / 54.4); in section 13 the
+  three were alike (58.8 / 62.1 / 60.4).
+
+Test laundering transactions by attempt and by the split of the receiving account (c2; caught = score at or above
+the validation threshold):
+
+| | Transactions | Caught GIN | Caught PNA |
+|---|---|---|---|
+| In an attempt, receiver in test | 174 | 83.9 | 89.1 |
+| In an attempt, receiver in training or validation | 236 | 79.7 | 87.7 |
+| In no attempt, receiver in test | 320 | 0.0 | 1.9 |
+| In no attempt, receiver in training or validation | 48 | 2.1 | 0.0 |
+
+- Attempt transactions are caught as often as in section 13: over the 28 runs the share caught changes by +0.2 on
+  average (−8.5 to +12.3); on c2, GIN 81.5 against 78.6, PNA 88.3 against 86.0. A model trained on other
+  communities still finds the attempts of the test communities.
+- Within attempts, a receiver in another split makes little difference. Laundering that leaves the test split is
+  caught more often in every run only because more of it belongs to an attempt (236 of 284, against 174 of 494).
+- Laundering outside every attempt is almost never caught (at most 2.4% in any run), as with the random splits.
+
+All four metrics:
+
+| Config | Operator | F1 | Precision | Recall | PR-AUC |
+|---|---|---|---|---|---|
+| c1 | GIN | 45.0 | 69.0 | 33.4 | 37.3 |
+| c1 | GATv2 | 42.4 | 56.7 | 33.8 | 34.4 |
+| c1 | Transformer | 40.8 | 63.6 | 30.1 | 32.6 |
+| c1 | PNA | 49.8 | 75.1 | 37.3 | 41.0 |
+| c2 | GIN | 54.7 | 75.1 | 43.1 | 47.4 |
+| c2 | GATv2 | 44.7 | 60.4 | 35.5 | 38.1 |
+| c2 | Transformer | 57.2 | 78.5 | 45.0 | 51.2 |
+| c2 | PNA | 59.5 | 80.0 | 47.3 | 54.4 |
+| c3 | GIN | 49.1 | 72.9 | 37.0 | 42.8 |
+| c3 | GATv2 | 45.2 | 61.2 | 35.9 | 38.6 |
+| c3 | Transformer | 43.1 | 52.6 | 36.5 | 37.7 |
+| c3 | PNA | 50.6 | 77.1 | 37.7 | 45.2 |
+| c4 | GIN | 55.6 | 80.7 | 42.4 | 48.8 |
+| c4 | GATv2 | 49.3 | 72.4 | 37.4 | 43.5 |
+| c4 | Transformer | 57.7 | 87.9 | 42.9 | 51.7 |
+| c4 | PNA | 58.0 | 74.9 | 47.3 | 54.1 |
+| c5 | GIN | 54.1 | 75.1 | 42.3 | 48.3 |
+| c5 | GATv2 | 48.3 | 65.9 | 38.2 | 42.7 |
+| c5 | Transformer | 56.0 | 78.5 | 43.6 | 50.8 |
+| c5 | PNA | 60.0 | 84.2 | 46.7 | 55.0 |
+| c6 | GIN | 47.2 | 63.6 | 37.5 | 40.1 |
+| c6 | GATv2 | 36.8 | 48.4 | 29.7 | 28.9 |
+| c6 | Transformer | 50.4 | 68.4 | 40.0 | 45.4 |
+| c6 | PNA | 57.7 | 80.5 | 45.0 | 52.6 |
+| c7 | GIN | 26.4 | 31.2 | 22.9 | 18.9 |
+| c7 | GATv2 | 19.6 | 19.1 | 20.2 | 10.2 |
+| c7 | Transformer | 20.3 | 20.1 | 20.6 | 10.5 |
+| c7 | PNA | 32.3 | 42.5 | 26.1 | 26.0 |
 
 ## Not in this file
 
