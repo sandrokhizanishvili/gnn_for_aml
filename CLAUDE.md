@@ -68,12 +68,15 @@ the map of the folders are in the parent `../CLAUDE.md`.
 - **Later days: neighbours only, nothing retrained.** `prepare_data.py step=later_days` writes `later_days.pt` (the
   1,108 transactions after the cutoff with the features of the graph files, the laundering attempts of the patterns
   file); `add_later_days` in `pipeline/data.py` appends them to the test graph in memory. `mode=rescore` (a trained
-  GNN scores the test rows without and with them) and `mode=explain` (GNNExplainer for a GNN, Shapley values for the
-  LightGBM final) read the model of the finished run with the same options. A later edge is never scored or
-  explained; Shapley values and GNNExplainer cover test rows only. The graph files and every other mode are untouched.
+  GNN scores the test rows without and with them) reads the model of the finished run with the same options. A later edge
+  is never scored or explained. The graph files and every other mode are untouched.
+- **One explanation for every experiment.** `mode=explain` (`pipeline/explain.py`) runs the same tests on every trained GNN
+  and the LightGBM final: README, "Explanations". Test rows only, the same rule for the explained rows in every split. It
+  writes to `outputs/explanations/`, read by `notebooks/explanations.ipynb` only; `outputs/explain/` holds the runs of the
+  earlier version, still read by the older notebooks and the thesis.
 - **Speed settings are on by default** in mode train, rescore and explain (`num_workers: 4`, `mixed_precision: true`
   in `hyperparameters/gnn/fixed.yaml`); the search stays in 32-bit (`mixed_precision: false` in `gnn/space.yaml`), and
-  GNNExplainer always runs in 32-bit. The grids finished before this default ran without them: README, "Speed
+  `mode=explain` always runs in 32-bit. The grids finished before this default ran without them: README, "Speed
   settings", says which and how to repeat them.
 - **Protocol is fixed** (README, "Protocol"). Threshold on validation, test scored once, every metric on three splits,
   `invariant_params` identical within a family. The restructure of 30 Oct 2026 was checked byte-identical against

@@ -13,7 +13,7 @@ defaults:
 mode: train             # train | tune | final | check | rescore | explain
 seed: 42
 setting: inductive      # inductive | transductive (message passing over all edges in every split)
-later_days: false       # true: the days after the cutoff also join message passing, never scored (setting=transductive only)
+later_days: false       # true: the days after the cutoff also join message passing, never scored (setting=transductive, or mode explain)
 split: temporal         # temporal | random_transactions (stratified: same laundering rate in every split) | random_attempts (the
                         # same, every laundering attempt whole in one split, by typology) | communities (every community of
                         # accounts whole in one split, a transaction in the split of its sender); all but temporal:
