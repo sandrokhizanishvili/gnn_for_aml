@@ -1277,6 +1277,75 @@ All four metrics:
 | c7 | Transformer | 20.3 | 20.1 | 20.6 | 10.5 |
 | c7 | PNA | 32.3 | 42.5 | 26.1 | 26.0 |
 
+## 16. What the models use
+
+`outputs/explanations/<model>/<run>/seed-42/`, tables and pictures in `notebooks/explanations.ipynb`. LightGBM (3 runs) and
+PNA and GIN on c2 and c4 in six settings (24 runs), explained with the same tests (README, "Explanations") on test
+transactions only. Explained in the time split: 669 transactions of attempts with two or more transactions, the other 474
+laundering transactions, 1,000 random licit ones. Nothing is trained. Values are in log-odds, not in percent.
+
+**Own features or the graph.** Mean Shapley value over the attempt transactions minus the mean over the licit ones; time
+split, inductive.
+
+| Model | Own features | GFP columns | Neighbour links | Neighbour features |
+|---|---|---|---|---|
+| LightGBM, baseline + GFP | 9.2 | 2.7 | – | – |
+| PNA c2 | 8.8 | – | 4.5 | 3.9 |
+| PNA c4 | 8.6 | 2.7 | 3.6 | 3.9 |
+| GIN c2 | 10.1 | – | 4.6 | 2.0 |
+| GIN c4 | 8.1 | 2.9 | 3.6 | 2.5 |
+
+- The own features are the largest part in every model, and the payment format is the largest of them (5.2 to 6.9).
+- LightGBM uses the GFP columns: the fan and degree columns most (1.5), the pattern counts almost not at all (0.04).
+- The GNNs also use the transactions around the explained one. With GFP columns (c4) the neighbour links hold a little less.
+- In PNA the neighbour links are as large for the laundering outside attempts, which is almost never caught (c2: 6.5
+  against 5.7 for the attempts); in GIN they are smaller (1.4 against 2.3). For PNA this suggests activity around an
+  account rather than a laundering pattern.
+
+**Which neighbours GNNExplainer weights highest.** ROC-AUC between two kinds of direct neighbours, range over the
+configurations and the three runs of the time split; 50 = the same weights.
+
+| Pair | PNA | GIN |
+|---|---|---|
+| same attempt against licit | 60 to 64 | 56 to 62 |
+| laundering of other attempts against licit | 67 to 72 | 60 to 70 |
+| same attempt against laundering of other attempts | 40 to 49 | 42 to 58 |
+
+- Laundering neighbours stand out from licit ones, whether they belong to the same attempt or not.
+- The last row rests on 53 to 64 transactions per run (7 in the community split). In 20 of the
+  24 runs it is within two standard errors of 50.
+
+**The attempt changed.** Fall of the score when the features of the attempt's other transactions are made neutral, and the
+further fall when these transactions are removed; in brackets the same for licit neighbours. c2; the last three rows have
+their own test sets.
+
+| Setting | PNA, features | PNA, links | GIN, features | GIN, links |
+|---|---|---|---|---|
+| Inductive | 1.04 (0.57) | −0.15 (0.16) | 2.38 (0.93) | −0.55 (−0.30) |
+| Inductive, later days | 1.09 (0.59) | −0.16 (0.04) | 2.99 (1.08) | −0.59 (−0.31) |
+| Transductive, later days | 1.17 (1.05) | −0.14 (−0.09) | 1.54 (0.64) | −0.24 (−0.16) |
+| Random split of the transactions | 1.19 (0.81) | −0.01 (0.12) | 1.85 (0.58) | −0.01 (−0.08) |
+| Random split of the attempts | 1.30 (0.98) | −0.08 (0.14) | 1.95 (0.63) | −0.02 (−0.02) |
+| Split by communities | 1.39 (0.96) | 0.12 (0.13) | 2.67 (0.45) | −0.02 (0.24) |
+
+- The features of the attempt's transactions matter more than those of licit neighbours in all 24 runs (c4 included); the
+  difference is clear (more than two standard errors) in 23.
+- The links alone bring nothing: in no run do they matter clearly more than the links of licit neighbours. No sign that
+  the models use the shape of an attempt by itself.
+- FAN-IN has the largest fall from features (inductive with the later days: PNA 2.03, GIN 5.55). A model that adds up
+  suspicious incoming payments would look like this, so a shape read **together with** the features cannot be ruled out.
+- A third of the attempt transactions see no other transaction of their attempt (inductive), among them every BIPARTITE
+  one, and most FAN-OUT ones also with the later days: messages only follow incoming payments. PNA c2 still scores them
+  almost as high (3.3 against 3.8).
+
+**First and last transaction** (time split, c2). The first transactions score close to the last ones in PNA without the later
+days (3.2 against 3.4) and lower in GIN (0.5 against 1.4). With the later days the first ones rise (PNA 3.8, GIN 2.5),
+the last ones hardly (3.3 and 1.6). The part of the own features is about the same for both (PNA 8.5 and 8.3).
+
+**Limits.** One seed per GNN. All but one of the 669 attempt transactions are ACH payments, but only about 80% of the licit
+control neighbours are, so the control of the features is a little weak. Shapley values of single transactions are noisy; only
+averages are used. The test sets of the three other splits differ from that of the time split.
+
 ## Not in this file
 
 - The GNN search (8 studies) and the final retrain of its winners: not run yet.
