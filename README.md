@@ -293,7 +293,8 @@ pictures of `later_days_results.ipynb` and `random_split_results.ipynb`.
 - These grids finished before this default and ran with `hyperparameters.num_workers=0
   hyperparameters.mixed_precision=false`: fixed architecture, Elliptic++, parameter-matched, node encoding, tuned
   GFP. Add the two settings to repeat one of them exactly.
-- The search and `mode=explain` run in 32-bit.
+- The search and `mode=explain` run in 32-bit. So does Elliptic++: add `hyperparameters.mixed_precision=false`
+  ("Elliptic++", "What differs", row 20).
 
 **Later days** (`prepare_data.py step=later_days`, `mode=rescore`)
 
@@ -390,7 +391,7 @@ python run.py dataset=elliptic model=gin feature_config=c5
 `feature_meta.json`, `later_days.pt` and `communities.pt`)
 
 ```bash
-GRID="dataset=elliptic machine=leonardo model=gin,pna,gat,transformer feature_config=c1,c2,c3,c4,c5,c6,c7 seed=42,43,44,45,46"
+GRID="dataset=elliptic machine=leonardo hyperparameters.mixed_precision=false model=gin,pna,gat,transformer feature_config=c1,c2,c3,c4,c5,c6,c7 seed=42,43,44,45,46"
 python run.py -m $GRID                                                                 # inductive
 python run.py -m $GRID setting=transductive                                            # transductive
 python run.py -m $GRID setting=transductive later_days=true                            # + time steps 43-49
@@ -442,6 +443,7 @@ python run.py -m $GRID mode=rescore                                             
 | 17 | The sizes of these splits are those of the temporal split: 61 / 13 / 26% of the labelled transactions | the HI-Small rule; steps 1-25 / 26-33 / 34-42 do not hold 60 / 20 / 20 of them |
 | 18 | `split=communities`: a transaction is scored in the split of the sender of its first edge, and a community counts by the labelled transactions it sends | a transaction has several paying wallets, and 77% of transactions are never scored |
 | 19 | No `split=random_attempts` and no `mode=explain` | the files have no laundering attempts or typologies, only one label per transaction |
+| 20 | Runs in 32-bit: `hyperparameters.mixed_precision=false` | two GFP count columns reach 326,146 (HI-Small: no input above 24), and a 16-bit number holds at most 65,504: with mixed precision every operator on c4 gave non-finite predictions in the first epoch |
 
 Everything else is the HI-Small setting: the model, the fixed architecture, c1..c7, the GFP feature groups, bins and
 normalisation, the protocol, the inductive and transductive settings.
