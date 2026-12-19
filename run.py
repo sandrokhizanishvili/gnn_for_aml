@@ -151,6 +151,9 @@ def rescore_gnn(cfg, name, out_dir, graphs, col_sets, node_dim, r):
         row.update({f'{key}_{m}': v for m, v in metrics.compute_metrics(y, prob, saved['threshold']).items()})
         table.loc[positions, 'y'], table.loc[positions, column] = y, prob
     row.update({f'saved_test_{m}': saved[f'test_{m}'] for m in metrics.METRICS})
+    if 'tx_id' in test:   # Elliptic++: a row is a transaction, placed at its first edge
+        table = table.dropna()
+        table['tx_id'] = test.tx_id.numpy()[table['edge_id']]
     table.astype({'y': int}).to_csv(f'{out_dir}/predictions.csv', index=False)
     results.write_json_atomic(f'{out_dir}/results.json', row)
     print(pd.DataFrame({k: {m: row[f'{k}_{m}'] for m in metrics.METRICS} for k in ('saved_test', 'test', 'test_later_days')}).round(4))
@@ -336,9 +339,9 @@ def main(cfg):
         'setting=transductive runs a GNN in mode train or explain without a node encoding; every other run is setting=inductive'
     assert not cfg['later_days'] or cfg['setting'] == 'transductive' or (mode == 'explain' and model['kind'] == 'gnn'), \
         'later_days=true needs setting=transductive, or mode explain of a GNN'
-    assert cfg['split'] == 'temporal' or (cfg['split'] in ('random_transactions', 'random_attempts', 'communities')
-                                          and cfg['setting'] == 'transductive' and cfg['dataset']['name'] == 'hi_small'), \
-        'split=random_transactions, random_attempts and communities need setting=transductive on HI-Small; every other run is split=temporal'
+    assert cfg['split'] == 'temporal' or (cfg['setting'] == 'transductive' and (
+        cfg['split'] in ('random_transactions', 'communities') or (cfg['split'] == 'random_attempts' and cfg['dataset']['name'] == 'hi_small'))), \
+        'split=random_transactions, random_attempts (HI-Small only) and communities need setting=transductive; every other run is split=temporal'
     if model['kind'] == 'tabular':
         assert mode != 'train' or 'params' in hp, f"mode train needs fixed values (hyperparameters=lightgbm/fixed); a search runs as tuning={model['name']}/search, then tuning={model['name']}/final"
         assert cfg['node_encoding'] == 'none', 'the tabular models use the 6 entity one-hots only'

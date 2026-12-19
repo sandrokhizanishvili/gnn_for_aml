@@ -91,6 +91,7 @@ The result is in `outputs/train/gin/gin_mp-base_readout-full_dir-in/seed-42/resu
 | Grid, the same with every laundering attempt whole in one split | add `setting=transductive later_days=true split=random_attempts` | `outputs/train/<model>/*_split-random-attempts/` |
 | Grid, the same with every community of accounts whole in one split | `python prepare_data.py step=communities` once (`data/communities.pt`), then add `setting=transductive later_days=true split=communities` | `outputs/train/<model>/*_split-communities/` |
 | Grid, five seeds | add `seed=42,43,44,45,46` | `outputs/train/<model>/<run>/seed-<s>/` |
+| Any transductive grid on Elliptic++ (not `split=random_attempts`) | add `dataset=elliptic`; once before: `python prepare_data.py dataset=elliptic step=later_days`, then `step=communities` | `outputs/elliptic/train/<model>/` |
 | Node encoding (8 runs) | `python run.py -m model=gin,pna,gat,transformer feature_config=c4,c5 node_encoding=rwpe16` | `outputs/train/<model>/*_enc-rwpe16/` |
 | Tuned GFP (8 runs) | the same with `gfp_sheet=tuned` instead | `outputs/train/<model>/*_gfp-tuned/` |
 | Reverse message passing, port numbers, ego IDs (24 runs) | `python run.py -m model=gin,pna,gat,transformer feature_config=c2 paths.outputs=outputs/reverse_ports_ego`, then with `hyperparameters.port_numbers=true`, with `hyperparameters.ego_ids=true`, with `hyperparameters.reverse_mp=true`, with reverse and ports, with all three | `outputs/reverse_ports_ego/train/<model>/` |
@@ -119,6 +120,7 @@ The result is in `outputs/train/gin/gin_mp-base_readout-full_dir-in/seed-42/resu
 |---|---|---|
 | 1. Features of the transactions after the cutoff | `python prepare_data.py step=later_days` | `data/later_days.pt` |
 | 2. The trained grid scores the test rows without and with them | `python run.py -m mode=rescore GRID` | `outputs/rescore/<model>/` |
+| The same on Elliptic++ (time steps 43-49) | add `dataset=elliptic` to both commands | `data/elliptic/later_days.pt`, `outputs/elliptic/rescore/<model>/` |
 
 **Explanations** (no training)
 
@@ -380,8 +382,22 @@ python run.py dataset=elliptic model=gin feature_config=c5
 - Raw files: `txs_features.csv`, `txs_classes.csv`, `AddrTx_edgelist.csv`, `TxAddr_edgelist.csv`.
 - The preparation takes about 10 minutes on a laptop and writes the three graph files and `feature_meta.json` to
   `data/elliptic/`.
-- The modes tune and final are not set up for Elliptic++ (they expect a label on every edge).
+- The modes tune, final and explain and `split=random_attempts` are not set up for Elliptic++ (tune and final expect a
+  label on every edge; the data have no laundering attempts or typologies).
 - LightGBM runs with fixed values (the HI-Small winner, 100 trees), scored and weighted per transaction like the GNNs.
+
+**Every experiment, five seeds, on Cineca** (140 jobs per line; `data/elliptic/` must hold the three graph files,
+`feature_meta.json`, `later_days.pt` and `communities.pt`)
+
+```bash
+GRID="dataset=elliptic machine=leonardo model=gin,pna,gat,transformer feature_config=c1,c2,c3,c4,c5,c6,c7 seed=42,43,44,45,46"
+python run.py -m $GRID                                                                 # inductive
+python run.py -m $GRID setting=transductive                                            # transductive
+python run.py -m $GRID setting=transductive later_days=true                            # + time steps 43-49
+python run.py -m $GRID setting=transductive later_days=true split=random_transactions
+python run.py -m $GRID setting=transductive later_days=true split=communities
+python run.py -m $GRID mode=rescore                                                    # after the inductive line has finished
+```
 
 **The graph**
 
@@ -421,8 +437,14 @@ python run.py dataset=elliptic model=gin feature_config=c5
 | 13 | Loss: an edge has the weight 1 / (edges of its transaction), so every transaction counts once | in the train steps the largest 1% of transactions hold 73% of the labelled edges |
 | 14 | Time steps 43-49 are left out (29,448 transactions, 169 of them illicit) | a dark market closed at step 43 and "this event causes all methods to perform poorly after the shutdown" (Weber et al. 2019, section 4); LightGBM trained on steps 1-29 caught none of the 169. HI-Small also leaves out its last days |
 
+| 15 | The later days are time steps 43-49 (653,125 edges, 125,700 new wallets), as neighbours only | they are the data after the cutoff (row 14); their features come from one GFP stream over all 49 steps |
+| 16 | `split=random_transactions` and `split=communities` divide transactions, not edges | a transaction is several edges with one label |
+| 17 | The sizes of these splits are those of the temporal split: 61 / 13 / 26% of the labelled transactions | the HI-Small rule; steps 1-25 / 26-33 / 34-42 do not hold 60 / 20 / 20 of them |
+| 18 | `split=communities`: a transaction is scored in the split of the sender of its first edge, and a community counts by the labelled transactions it sends | a transaction has several paying wallets, and 77% of transactions are never scored |
+| 19 | No `split=random_attempts` and no `mode=explain` | the files have no laundering attempts or typologies, only one label per transaction |
+
 Everything else is the HI-Small setting: the model, the fixed architecture, c1..c7, the GFP feature groups, bins and
-normalisation, the protocol.
+normalisation, the protocol, the inductive and transductive settings.
 
 **Limits**
 - The equal split of the amount is an assumption.

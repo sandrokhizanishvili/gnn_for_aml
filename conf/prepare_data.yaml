@@ -1,7 +1,8 @@
 # Data preparation (prepare_data.py): the raw IBM HI-Small files in ${paths.data}/raw -> every input of run.py.
 #   python prepare_data.py                 every step: graphs -> rwpe -> gfp_tuned (a finished step is skipped)
 #   python prepare_data.py step=rwpe       one step
-#   python prepare_data.py dataset=elliptic   the Elliptic++ graphs from its four raw files (block "elliptic" below)
+#   python prepare_data.py dataset=elliptic   the Elliptic++ graphs from its four raw files (block "elliptic" below);
+#                                             step=later_days and step=communities work for it too
 defaults:
   - _self_
   - dataset: hi_small

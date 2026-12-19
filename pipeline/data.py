@@ -118,16 +118,29 @@ def laundering_attempts(data_dir):
     return attempts.assign(typology=np.array(later['typologies'])[attempts['attempt']])
 
 
+def transactions(graphs, n_before):
+    '''Before the cutoff: the transaction of every edge, the first edge of every transaction, and the fractions of the
+    scored transactions where train and val end in the temporal split. HI-Small: an edge is a transaction.'''
+    whole = graphs['test']
+    tx = whole.tx_id[:n_before].numpy() if 'tx_id' in whole else np.arange(n_before)
+    _, first, of_edge = np.unique(tx, return_index=True, return_inverse=True)
+    scored = np.array([int(graphs[s].eval_mask[first].sum()) for s in SPLITS])
+    return of_edge, first, np.cumsum(scored)[:2] / scored.sum()
+
+
 def random_split(graphs, labels, n_before, attempts=None):
-    '''Stratified random split of the transactions before the cutoff, with the row fractions of the temporal split. With
+    '''Stratified random split of the transactions before the cutoff, with the fractions of the temporal split. With
     attempts, every laundering attempt then goes whole to one split, each typology divided apart. Every run gets the
     same split.'''
-    cuts = np.cumsum([int(graphs[s].eval_mask.sum()) for s in ('train', 'val')]) / n_before
-    rng, split_of = np.random.default_rng(0), torch.full((len(labels),), -1)
+    of_edge, first, cuts = transactions(graphs, n_before)
+    label_of_tx = labels[:n_before].numpy()[first]
+    rng, split_of_tx = np.random.default_rng(0), np.full(len(first), -1)
     for label in (0, 1):
-        rows = rng.permutation(np.flatnonzero(labels[:n_before].numpy() == label))
+        rows = rng.permutation(np.flatnonzero(label_of_tx == label))
         for k, part in enumerate(np.split(rows, (cuts * len(rows)).astype(int))):
-            split_of[part] = k
+            split_of_tx[part] = k
+    split_of = torch.full((len(labels),), -1)
+    split_of[:n_before] = torch.from_numpy(split_of_tx[of_edge])
     if attempts is not None:
         attempts = attempts[attempts['edge_id'] < n_before]
         for _, of_typology in attempts.groupby('typology', sort=False):
@@ -139,28 +152,31 @@ def random_split(graphs, labels, n_before, attempts=None):
 
 def community_split(graphs, labels, n_before, data_dir):
     '''Whole communities of accounts (communities.pt) go to one split: in random order they fill train, then val, then
-    test, up to the row fractions of the temporal split. A transaction is scored in the split of its sender. Every run
-    gets the same split.'''
-    cuts = np.cumsum([int(graphs[s].eval_mask.sum()) for s in ('train', 'val')]) / n_before
+    test, up to the fractions of the temporal split. A transaction is scored in the split of its sender (Elliptic++: the
+    sender of its first edge). Every run gets the same split.'''
+    of_edge, first, cuts = transactions(graphs, n_before)
     community = torch.load(f'{data_dir}/communities.pt').numpy()
     src, dst = graphs['test'].edge_index[:, :n_before].numpy()
-    sent = np.bincount(community[src], minlength=len(community))
+    label = labels[:n_before].numpy()
+    sender, scored = src[first], label[first] >= 0   # per transaction
+    sent = np.bincount(community[sender[scored]], minlength=len(community))
     order = np.random.default_rng(0).permutation(len(sent))
     split_of_community = np.empty(len(sent), dtype=np.int64)
-    split_of_community[order] = np.searchsorted(cuts, np.cumsum(sent[order]) / n_before)
+    split_of_community[order] = np.searchsorted(cuts, np.cumsum(sent[order]) / scored.sum())
     split_of_account = split_of_community[community]
     between = split_of_account[src] != split_of_account[dst]
-    print(f'transactions between two splits: {between.sum():,} (laundering {int(labels[:n_before].numpy()[between].sum()):,})')
+    print(f'edges between two splits: {between.sum():,} (laundering {int((label[between] == 1).sum()):,})')
     split_of = torch.full((len(labels),), -1)
-    split_of[:n_before] = torch.from_numpy(split_of_account[src])
+    split_of[:n_before] = torch.from_numpy(split_of_account[sender][of_edge])
     set_split(graphs, labels, split_of)
 
 
 def set_split(graphs, labels, split_of):
-    '''Every graph scores the edges of its own split: split_of is 0 / 1 / 2 for train / val / test, -1 for never scored.'''
+    '''Every graph scores the labelled edges of its own split: split_of is 0 / 1 / 2 for train / val / test, -1 for never
+    scored.'''
     for k, split in enumerate(SPLITS):
         graph = copy.copy(graphs[split])
-        graph.eval_mask = split_of == k
+        graph.eval_mask = (split_of == k) & (labels >= 0)
         graph.y = torch.where(graph.eval_mask, labels, -1)
         graphs[split] = graph
         n_eval, n_pos = int(graph.eval_mask.sum()), int((graph.y == 1).sum())
@@ -177,6 +193,8 @@ def add_later_days(test, data_dir):
                  edge_attr=torch.cat([test.edge_attr, later['edge_attr']]), edge_time=torch.cat([test.edge_time, later['edge_time']]),
                  y=torch.cat([test.y, torch.full((n_later,), -1, dtype=test.y.dtype)]),
                  eval_mask=torch.cat([test.eval_mask, torch.zeros(n_later, dtype=torch.bool)]), num_nodes=len(test.x) + len(later['x']))
+    if 'tx_id' in test:
+        graph.tx_id = torch.cat([test.tx_id, later['tx_id']])
     print(f"test + later days: edges={graph.edge_index.shape[1]:,} (later {n_later:,}) evaluated={int(graph.eval_mask.sum()):,}")
     return graph, later['label']
 

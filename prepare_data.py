@@ -5,6 +5,7 @@
     python prepare_data.py dataset=elliptic   the Elliptic++ graphs, from its raw files in data/elliptic/raw
     python prepare_data.py step=later_days    the transactions after the cutoff, for mode rescore / explain of run.py
     python prepare_data.py step=communities   the communities of accounts, for split=communities of run.py
+    python prepare_data.py dataset=elliptic step=later_days   the same two steps for Elliptic++ (time steps 43-49; wallets)
 
 Writes under paths.data: train/val/test_graph.pt, feature_meta.json, rwpe/rwpe_k<k>_<split>.pt,
 gfp_variants/tuned.npy + tuned_cols.json, later_days.pt, communities.pt. Same operations and order as the thesis
@@ -90,21 +91,26 @@ def node_features(cfg, account_to_idx):
     return torch.tensor(x), list(onehot.columns)
 
 
-def load_elliptic(cfg):
+def load_elliptic(cfg, all_steps=False):
     '''Elliptic++: one edge per (input wallet, output wallet) pair of a transaction, sorted by time step. An edge takes
     the label and the columns of its transaction and an equal share of its total_BTC.
-    Returns the edges, the baseline columns and the rows where train and validation end.'''
+    Returns the edges, the baseline columns and the rows where train and validation end.
+    all_steps: the steps after last_step too, their new wallets numbered last.'''
     e, raw = cfg['elliptic'], cfg['raw']
     tx = pd.read_csv(f'{raw}/txs_features.csv', usecols=['txId', 'Time step'] + e['baseline']).merge(pd.read_csv(f'{raw}/txs_classes.csv'))
     edges = pd.read_csv(f'{raw}/AddrTx_edgelist.csv').merge(pd.read_csv(f'{raw}/TxAddr_edgelist.csv'), on='txId').merge(tx, on='txId')
-    edges = edges[edges['Time step'] <= e['last_step']].sort_values('Time step', kind='stable').reset_index(drop=True)
-    node = pd.factorize(pd.concat([edges['input_address'], edges['output_address']]))[0]   # index by first appearance
-    edges['src'], edges['dst'] = node[:len(edges)], node[len(edges):]
+    if not all_steps:
+        edges = edges[edges['Time step'] <= e['last_step']]
+    edges = edges.sort_values('Time step', kind='stable').reset_index(drop=True)
+    before = edges['Time step'] <= e['last_step']
+    wallets = pd.concat([edges[col][rows] for rows in (before, ~before) for col in ('input_address', 'output_address')]).unique()
+    node = pd.Series(range(len(wallets)), index=wallets)   # index by first appearance
+    edges['src'], edges['dst'] = (node[edges[col]].to_numpy() for col in ('input_address', 'output_address'))
     edges['label'] = edges['class'].map({1: 1, 2: 0, 3: -1})   # illicit, licit, unknown
     edges['Amount'] = edges['total_BTC'] / edges.groupby('txId')['txId'].transform('size')
     base = np.log1p(edges[['Amount'] + e['baseline']]).add_suffix('_Log')
     t1, t2 = (int(t) for t in np.searchsorted(edges['Time step'], e['split_steps'], side='right'))
-    print(f"{len(edges):,} edges | transactions {edges['txId'].nunique():,} | illicit edges {int((edges['label'] == 1).sum()):,} | wallets {node.max() + 1:,}")
+    print(f"{len(edges):,} edges | transactions {edges['txId'].nunique():,} | illicit edges {int((edges['label'] == 1).sum()):,} | wallets {len(wallets):,}")
     return edges, base, t1, t2
 
 
@@ -154,25 +160,25 @@ def run_gfp(cfg, src, dst, seconds, amount, params, batch, work_dir):
 
 # ---------------------------------------------------------------- the three steps
 
-def step_graphs(cfg, out):
-    '''Features, the temporal split and the three cumulative snapshots.'''
+def edge_features(cfg, out, later=False):
+    '''The edges of either dataset with their features (later: the edges after the cutoff too). Returns the edges, the
+    node rows and their column names, edge_index, edge_time, the edge columns (baseline, then GFP), the number of
+    baseline columns and the rows where train and validation end.'''
     elliptic = cfg['dataset']['name'] == 'elliptic'
     if elliptic:
-        edges, base, t1, t2 = load_elliptic(cfg)
+        edges, base, t1, t2 = load_elliptic(cfg, later)
         src, dst, edge_time, amount = (edges[c].to_numpy() for c in ('src', 'dst', 'Time step', 'Amount'))
         seconds = (edge_time - 1) * cfg['elliptic']['step_seconds']
         x, node_cols = torch.ones(int(max(src.max(), dst.max())) + 1, 1), ['Constant']   # no node features: a placeholder of ones
         params, batch = dict(cfg['gfp']['default'], **cfg['elliptic']['gfp']), cfg['elliptic']['gfp_batch']
-        meta = {'split_steps': cfg['elliptic']['split_steps']}
     else:
-        edges, account_to_idx = load_raw(cfg)
-        t1, t2 = (int(len(edges) * f) for f in cfg['split'])
+        edges, account_to_idx = load_raw(cfg, later)
+        t1, t2 = (int((edges['Timestamp'] < cfg['cutoff']).sum() * f) for f in cfg['split'])
         base = baseline_features(edges, t1, cfg['bank_risk_m'])
         src, dst, seconds = node_ids_and_seconds(edges, account_to_idx)
         edge_time, amount = seconds, edges['Amount_USD'].to_numpy()
         x, node_cols = node_features(cfg, account_to_idx)
         params, batch = cfg['gfp']['default'], cfg['gfp']['batch']
-        meta = {'truncation': f"kept Timestamp < {cfg['cutoff']}", 'bank_risk_smoothing_m': cfg['bank_risk_m']}
     gfp_cols = gfp_colnames(params)
     gfp = pd.DataFrame(run_gfp(cfg, src, dst, seconds, amount, params, batch, out), columns=gfp_cols)
     if not elliptic:   # causality: a first transaction sees at most its batch
@@ -180,7 +186,13 @@ def step_graphs(cfg, out):
         assert gfp.loc[first, 'source_deg_out'].max() < batch, 'degrees beyond one batch: future leakage'
     feats = pd.concat([base, gfp], axis=1).fillna(0).astype(np.float32)
     feats[gfp_cols] = normalise_gfp_sheet(feats[gfp_cols].to_numpy(), gfp_cols, t1)   # fit on the train rows only
-    edge_index, edge_time = torch.tensor(np.stack([src, dst])), torch.tensor(edge_time)
+    return edges, x, node_cols, torch.tensor(np.stack([src, dst])), torch.tensor(edge_time), feats, len(base.columns), t1, t2
+
+
+def step_graphs(cfg, out):
+    '''Features, the temporal split and the three cumulative snapshots.'''
+    elliptic = cfg['dataset']['name'] == 'elliptic'
+    edges, x, node_cols, edge_index, edge_time, feats, n_base, t1, t2 = edge_features(cfg, out)
     edge_attr, labels = torch.tensor(feats.to_numpy(dtype=np.float32)), edges['label'].to_numpy()
     for split, n_rows, eval_start in (('train', t1, 0), ('val', t2, t1), ('test', len(edges), t2)):
         eval_mask = (np.arange(n_rows) >= eval_start) & (labels[:n_rows] >= 0)   # Elliptic++: unknown edges are -1
@@ -192,7 +204,9 @@ def step_graphs(cfg, out):
             graph.tx_id = torch.tensor(edges['txId'].to_numpy()[:n_rows])
         torch.save(graph, f'{out}/{split}_graph.pt')
         print(f'{split:<5} edges={n_rows:>9,} evaluated={int(eval_mask.sum()):>9,} laundering={int((graph.y == 1).sum()):,}')
-    base_cols = list(base.columns)
+    base_cols, gfp_cols = list(feats.columns[:n_base]), list(feats.columns[n_base:])
+    meta = {'split_steps': cfg['elliptic']['split_steps']} if elliptic else \
+        {'truncation': f"kept Timestamp < {cfg['cutoff']}", 'bank_risk_smoothing_m': cfg['bank_risk_m']}
     json.dump({'BASE_EDGE_COLS': base_cols, 'GFP_FEAT_COLS': gfp_cols, 'EDGE_FEAT_COLS': base_cols + gfp_cols,
                'NODE_FEAT_COLS': node_cols, 'EDGE_DIM': len(base_cols) + len(gfp_cols), 'NODE_DIM': len(node_cols),
                **meta, 'split_rows': {'train': t1, 'val': t2, 'test': len(edges)}}, open(f'{out}/feature_meta.json', 'w'), indent=2)
@@ -250,26 +264,34 @@ def step_gfp_tuned(cfg, out):
 
 
 def step_later_days(cfg, out):
-    '''The transactions after the cutoff with the features of step_graphs, their new accounts and the laundering
-    attempts of the patterns file -> later_days.pt. The rows before the cutoff must come out as in test_graph.pt.'''
+    '''The edges after the cutoff with the features of step_graphs and their new nodes -> later_days.pt. HI-Small: also
+    the laundering attempts of the patterns file. The rows before the cutoff must come out as in test_graph.pt.'''
+    elliptic = cfg['dataset']['name'] == 'elliptic'
     old, meta = torch.load(f'{out}/test_graph.pt', weights_only=False), json.load(open(f'{out}/feature_meta.json'))
-    t1, n_old, batch = meta['split_rows']['train'], meta['split_rows']['test'], cfg['gfp']['batch']
-    edges, account_to_idx = load_raw(cfg, all_days=True)
-    base = baseline_features(edges, t1, cfg['bank_risk_m'])
-    src, dst, seconds = node_ids_and_seconds(edges, account_to_idx)
-    gfp_cols = gfp_colnames(cfg['gfp']['default'])
-    gfp = run_gfp(cfg, src, dst, seconds, edges['Amount_USD'].to_numpy(), cfg['gfp']['default'], batch, out)
-    feats = pd.concat([base, pd.DataFrame(gfp, columns=gfp_cols)], axis=1).fillna(0).astype(np.float32)
-    feats[gfp_cols] = normalise_gfp_sheet(feats[gfp_cols].to_numpy(), gfp_cols, t1)   # fit on the train rows only
-    edge_index, edge_time = torch.tensor(np.stack([src, dst])), torch.tensor(seconds)
-    edge_attr, x = torch.tensor(feats.to_numpy(dtype=np.float32)), node_features(cfg, account_to_idx)[0]
-    whole = n_old - n_old % batch   # the last rows before the cutoff share their GFP batch with the first later rows
+    n_old = meta['split_rows']['test']
+    edges, x, _, edge_index, edge_time, feats, n_base, _, _ = edge_features(cfg, out, later=True)
+    edge_attr = torch.tensor(feats.to_numpy(dtype=np.float32))
+    # HI-Small: the last rows before the cutoff share their GFP batch with the first later rows
+    whole = n_old if elliptic else n_old - n_old % cfg['gfp']['batch']
     assert list(feats.columns) == meta['EDGE_FEAT_COLS'] and torch.equal(x[:old.num_nodes], old.x) \
         and torch.equal(edge_index[:, :n_old], old.edge_index) and torch.equal(edge_time[:n_old], old.edge_time) \
-        and torch.equal(edge_attr[:n_old, :len(base.columns)], old.edge_attr[:, :len(base.columns)]) \
+        and torch.equal(edge_attr[:n_old, :n_base], old.edge_attr[:, :n_base]) \
         and torch.equal(edge_attr[:whole], old.edge_attr[:whole]), 'the rows before the cutoff differ from test_graph.pt'
+    later = slice(n_old, len(edges))
+    saved = {'x': x[old.num_nodes:].clone(), 'edge_index': edge_index[:, later].clone(), 'edge_attr': edge_attr[later].clone(),
+             'edge_time': edge_time[later].clone(), 'label': torch.tensor(edges['label'].to_numpy()[later])}
+    if elliptic:
+        saved['tx_id'] = torch.tensor(edges['txId'].to_numpy()[later])
+    else:
+        saved['attempts'], saved['typologies'] = pattern_attempts(cfg, edges)
+    torch.save(saved, f'{out}/later_days.pt')
+    print(f"later days: {len(edges) - n_old:,} edges (laundering {int((edges['label'][later] == 1).sum()):,}), "
+          f"{len(x) - old.num_nodes} new nodes -> {out}/later_days.pt")
 
-    # The patterns file: one block per attempt, one raw line per transaction.
+
+def pattern_attempts(cfg, edges):
+    '''HI-Small patterns file (one block per attempt, one raw line per transaction) -> the (edge, attempt) pairs and the
+    typology of every attempt.'''
     lines = pd.Series(open(f"{cfg['raw']}/HI-Small_Trans.csv").read().splitlines()[1:])
     lines = lines.iloc[np.argsort(lines.str[:16].to_numpy(), kind='stable')].reset_index(drop=True)   # the order of edges
     edge_of = pd.Series(lines.index, index=lines.to_numpy())
@@ -282,12 +304,7 @@ def step_later_days(cfg, out):
             attempts.append((edge_of[text], len(typologies) - 1))
     attempts = torch.tensor(attempts)
     assert (edges['label'].to_numpy()[attempts[:, 0]] == 1).all(), 'a pattern line matched a transaction that is not laundering'
-    later = slice(n_old, len(edges))
-    torch.save({'x': x[old.num_nodes:].clone(), 'edge_index': edge_index[:, later].clone(), 'edge_attr': edge_attr[later].clone(),
-                'edge_time': edge_time[later].clone(), 'label': torch.tensor(edges['label'].to_numpy()[later]),
-                'attempts': attempts, 'typologies': typologies}, f'{out}/later_days.pt')
-    print(f"later days: {len(edges) - n_old:,} transactions (laundering {int(edges['label'][later].sum()):,}), "
-          f"{len(x) - old.num_nodes} new accounts, {len(typologies)} laundering attempts -> {out}/later_days.pt")
+    return attempts, typologies
 
 
 def step_communities(cfg, out):
@@ -312,9 +329,8 @@ def main(cfg):
     out = cfg['paths']['data']
     assert os.path.isdir(cfg['raw']), f"{cfg['raw']}: put the raw files there (README, 'Quick start'), or set raw=<folder>"
     os.makedirs(out, exist_ok=True)
-    steps = ('graphs', 'rwpe', 'gfp_tuned') if cfg['step'] == 'all' else (cfg['step'],)
-    if cfg['dataset']['name'] == 'elliptic':
-        steps = ('graphs',)   # the Elliptic++ grid uses neither rwpe nor the tuned sheet
+    every = ('graphs',) if cfg['dataset']['name'] == 'elliptic' else ('graphs', 'rwpe', 'gfp_tuned')   # Elliptic++ uses neither rwpe nor the tuned sheet
+    steps = every if cfg['step'] == 'all' else (cfg['step'],)
     done = {'graphs': f'{out}/test_graph.pt', 'rwpe': f"{out}/rwpe/rwpe_k{max(cfg['rwpe']['k'])}_test.pt",
             'gfp_tuned': f'{out}/gfp_variants/tuned.npy', 'later_days': f'{out}/later_days.pt',
             'communities': f'{out}/communities.pt'}

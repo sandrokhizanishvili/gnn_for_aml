@@ -50,7 +50,9 @@ the map of the folders are in the parent `../CLAUDE.md`.
   the files and the runs are; the Elliptic++ settings are the `elliptic:` block of `conf/prepare_data.yaml`. Elliptic++
   keeps the HI-Small settings: every difference and its reason is a row of README, "Elliptic++", "What differs from
   HI-Small"; a new difference needs a new row. A graph with `tx_id` is scored and weighted per transaction
-  (`pipeline/gnn/train.py`); the HI-Small graphs have no `tx_id` and must stay bit-identical.
+  (`pipeline/gnn/train.py`) and split per transaction (`transactions` in `pipeline/data.py`); the HI-Small graphs have
+  no `tx_id` and must stay bit-identical. On Elliptic++ the later days are time steps 43-49; `split=random_attempts`
+  and `mode=explain` are HI-Small only.
 - **Two settings, one code path.** `setting=inductive` (default) uses the three growing graphs; `setting=transductive`
   gives every split all edges for message passing and keeps each split's scored edges and labels
   (`use_whole_graph` in `pipeline/data.py`, built in memory at load time; run name suffix `_transductive`).
