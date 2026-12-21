@@ -82,11 +82,12 @@ the map of the folders are in the parent `../CLAUDE.md`.
   is never scored or explained. The graph files and every other mode are untouched.
 - **One explanation for every experiment, library methods only.** `mode=explain` (`pipeline/explain.py`): SHAP values
   (`shap.TreeExplainer`) for the LightGBM final, GNNExplainer (PyTorch Geometric) for every trained GNN: README,
-  "Explanations". No explanation method of our own. Test rows only, the same rule for the explained rows in every split.
+  "Explanations". No explanation method of our own. Every model is explained on the same test rows (the transactions of
+  the laundering attempts of two or more transactions), by the same rule in every split.
   Two notebooks: `explanations_runs.ipynb` (Kaggle) writes `outputs/explanations/`, `explanations_results.ipynb` reads
   it. Earlier versions are kept, not maintained: `outputs/explanations_group_shapley/` and `outputs/explain/` (still
   cited by the thesis; the second is read by `later_days_results.ipynb` and `random_split_results.ipynb` for its list
-  of explained transactions), `notebooks/old/`.
+  of explained transactions), `notebooks/old/` (not versioned).
 - **Speed settings are on by default** in mode train, rescore and explain (`num_workers: 4`, `mixed_precision: true`
   in `hyperparameters/gnn/fixed.yaml`); the search stays in 32-bit (`mixed_precision: false` in `gnn/space.yaml`), and
   `mode=explain` always runs in 32-bit. The grids finished before this default ran without them: README, "Speed

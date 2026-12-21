@@ -493,7 +493,7 @@ PNA c2, GNNExplainer on the neighbourhood sampled for each explained transaction
 | Share of the total weight on the later days | 6.1% |
 
 - Mean weight of one edge: own attempt 0.42, other laundering 0.37, licit 0.30.
-- Per typology: `notebooks/later_days_results.ipynb`, A4; pictures of the first and last transaction of 17
+- Per typology: `notebooks/old/later_days_results.ipynb` (not versioned), A4; pictures of the first and last transaction of 17
   attempts: A5.
 
 All four metrics, with the later days:
@@ -655,7 +655,7 @@ Test laundering transactions by how many transactions of their attempt are in tr
 - The 387 laundering transactions outside every attempt of the patterns file are almost never caught, so recall
   cannot go much above 57% (518 of 905).
 - Per typology and pictures of the first and last transaction of eight attempts:
-  `notebooks/random_split_results.ipynb`, parts 2 to 5 (saved for PNA; `MODEL = 'gin'` gives GIN).
+  `notebooks/old/random_split_results.ipynb` (not versioned), parts 2 to 5 (saved for PNA; `MODEL = 'gin'` gives GIN).
 
 All four metrics:
 
@@ -1294,8 +1294,10 @@ All four metrics:
 
 ## 16. What the models use
 
-`outputs/explanations/<model>/<run>/seed-42/`, tables and pictures in `notebooks/explanations.ipynb`. LightGBM (3 runs) and
-PNA and GIN on c2 and c4 in six settings (24 runs), explained with the same tests (README, "Explanations") on test
+This section holds the earlier explanations (group Shapley values, the attempt changed), which are being replaced by
+library methods only (README, "Explanations"). Its files: `outputs/explanations_group_shapley/<model>/<run>/seed-42/`,
+tables and pictures in `notebooks/old/explanations.ipynb` (not versioned). LightGBM (3 runs) and
+PNA and GIN on c2 and c4 in six settings (24 runs), explained with the same tests on test
 transactions only. Explained in the time split: 669 transactions of attempts with two or more transactions, the other 474
 laundering transactions, 1,000 random licit ones. Nothing is trained. Values are in log-odds, not in percent.
 

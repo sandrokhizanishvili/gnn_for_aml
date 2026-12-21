@@ -1,5 +1,5 @@
 """GNNExplainer picture of one transaction: the transaction, its strongest neighbour transactions and those of its own
-laundering attempt; below, the weights of all of them. Used by later_days_results.ipynb and random_split_results.ipynb."""
+laundering attempt; below, the weights of all of them. Used by explanations_results.ipynb."""
 import networkx as nx
 import numpy as np
 import pandas as pd

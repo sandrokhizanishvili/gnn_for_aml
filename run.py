@@ -166,17 +166,15 @@ def rescore_gnn(cfg, name, out_dir, graphs, col_sets, node_dim, r):
 
 
 def explain_test(cfg, name, out_dir, graphs, col_sets, node_dim, labels):
-    '''Explanations of test transactions (pipeline/explain.py) for the LightGBM final or a trained GNN, on the graph of
-    setting, split and later_days.'''
-    test, seed, readout = graphs['test'], cfg['seed'], cfg['feature_config']['readout']
-    rows, attempts = explain.explained_rows(cfg['paths']['data'], test, seed)
-    columns = json.load(open(f"{cfg['paths']['data']}/feature_meta.json"))['EDGE_FEAT_COLS']
+    '''Explanations of test transactions (pipeline/explain.py): SHAP values for the LightGBM final, GNNExplainer weights for a
+    trained GNN, on the graph of setting, split and later_days.'''
+    test, seed = graphs['test'], cfg['seed']
+    rows, attempts = explain.explained_rows(cfg['paths']['data'], test)
     if cfg['model']['kind'] == 'tabular':
         X = data.load_matrix(graphs)[0]
         booster = f"{results.run_root(cfg['paths']['outputs'], 'final', 'lightgbm', name)}/seed-{seed}/final.txt"
-        used = col_sets[readout] + list(range(len(columns), X.shape[1]))
-        shapley, exact = explain.explain_lightgbm(booster, X, rows, columns, used, seed)
-        np.savez_compressed(f'{out_dir}/shap_columns.npz', **exact)
+        used = col_sets[cfg['feature_config']['readout']] + list(range(len(col_sets['full']), X.shape[1]))
+        np.savez_compressed(f'{out_dir}/shap_columns.npz', **explain.explain_lightgbm(booster, X[rows['edge_id'].to_numpy()][:, used]))
     else:
         r = recipe_of(cfg['hyperparameters'])
         if labels is None:   # inductive: a snapshot labels its own window only
@@ -187,12 +185,10 @@ def explain_test(cfg, name, out_dir, graphs, col_sets, node_dim, labels):
                 labels = torch.cat([labels, later_labels])
         trained = name.replace('_later-days', '') if cfg['setting'] == 'inductive' else name   # trained without them
         model, mp_idx, readout_idx, _ = load_trained_gnn(cfg, trained, graphs, col_sets, node_dim, r)
-        shapley, changed, weights = explain.explain_gnn(model, test, labels.numpy(), rows, attempts, columns, mp_idx, readout_idx, r, seed)
-        changed.to_csv(f'{out_dir}/changed_attempts.csv', index=False)
+        rows, weights = explain.explain_gnn(model, test, labels.numpy(), rows, attempts, mp_idx, readout_idx, r, seed)
         weights.to_csv(f'{out_dir}/edge_weights.csv', index=False)
-    shapley.to_csv(f'{out_dir}/shapley.csv', index=False)
-    print(shapley.groupby('kind')[explain.GROUPS].mean().T.round(2))
-    results.write_json_atomic(f'{out_dir}/results.json', {'run': name, 'seed': seed, 'explained': rows['kind'].value_counts().to_dict()})
+    rows.to_csv(f'{out_dir}/rows.csv', index=False)
+    results.write_json_atomic(f'{out_dir}/results.json', {'run': name, 'seed': seed, 'explained': len(rows)})
 
 
 # ---------------------------------------------------------------- tabular modes (lightgbm | mlp)

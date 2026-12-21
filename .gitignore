@@ -4,4 +4,5 @@ data_rebuilt*/
 __pycache__/
 *.pt
 predictions.csv
+notebooks/old/
 EXPERIMENTS.md

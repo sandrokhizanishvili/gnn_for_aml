@@ -208,8 +208,7 @@ The notebooks of runs made without the speed settings pass the old values (`SPEE
 | `community_split.ipynb` | the communities of accounts and the split built from them: sizes, the three splits, transactions between splits, laundering attempts, the four splits side by side, Louvain against Leiden (needs `igraph`, `leidenalg`) |
 
 `thesis_figures.mplstyle` is the matplotlib style of every thesis figure. `explanation_pictures.py` draws the GNNExplainer
-pictures of `explanations_results.ipynb`. `old/` holds earlier explanation notebooks as they were run; they are not
-maintained.
+pictures of `explanations_results.ipynb`.
 
 ## Outputs
 
@@ -353,13 +352,14 @@ window, 64 end in those days. The later days are put back as neighbours only; no
 
 **Explanations** (`mode=explain`, `pipeline/explain.py`)
 
-Library methods only, on test transactions. Each model runs on the graph of its options; a trained inductive GNN also
-with the later days in its test graph (`later_days=true`).
+Library methods only. Every model is explained on the same transactions: the test transactions of the laundering
+attempts of two or more transactions. Each model runs on the graph of its options; a trained inductive GNN also with the
+later days in its test graph (`later_days=true`).
 
-| Model | Method | Explained transactions | What it gives |
-|---|---|---|---|
-| LightGBM | SHAP values (TreeSHAP, `shap.TreeExplainer`) | the test transactions of the laundering attempts of two or more transactions, the other test laundering, 1,000 random licit test transactions | one value per column and transaction, in log-odds; the values and the base value add up to the score |
-| GNN | GNNExplainer (`torch_geometric.explain`, 100 epochs, one mask value per edge) | the test transactions of the laundering attempts of two or more transactions | one weight between 0 and 1 per neighbour edge of the sampled neighbourhood, with its kind (same attempt, other laundering, licit) and its distance (one or two steps) |
+| Model | Method | What it gives |
+|---|---|---|
+| LightGBM | SHAP values (TreeSHAP, `shap.TreeExplainer`) | one value per column and transaction, in log-odds; the values and the base value add up to the score |
+| GNN | GNNExplainer (`torch_geometric.explain`, 100 epochs, one mask value per edge) | one weight between 0 and 1 per neighbour edge of the sampled neighbourhood, with its kind (same attempt, other laundering, licit) and its distance (one or two steps) |
 
 - The same rule picks the explained transactions in every split.
 - No explainer says which columns a GNN uses: PyTorch Geometric documents explanations for edges and node features, and

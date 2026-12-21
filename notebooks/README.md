@@ -30,8 +30,6 @@ pipeline code lives here. Kaggle notebooks need a GPU; the others run on a lapto
 | Notebook | What it runs | What it is for |
 |---|---|---|
 | `gnn_rescore_runs.ipynb` | the trained grid scores the test set without and with the later days | section 10 |
-| `gnn_explain_runs.ipynb` | `mode=explain` for LightGBM and the trained PNA and GIN on c2 and c4, every setting | the explanations read by `explanations.ipynb` |
-| `first_transaction_explanations.ipynb` | scores and explanations (SHAP, GNNExplainer) of the first and last transaction of a pattern, PNA and LightGBM | which inputs make a model catch the start of a pattern |
 
 ## Laptop runs
 
@@ -47,14 +45,20 @@ pipeline code lives here. Kaggle notebooks need a GPU; the others run on a lapto
 |---|---|---|
 | `gnn_fixed_architecture_results.ipynb` | one table per operator of the downloaded grid runs, the training curves | reading the grid; the thesis figure `res_grid_pr_auc.pdf` |
 | `first_last_inductive_transductive.ipynb` | test PR-AUC of the first and last transaction of laundering attempts, inductive against transductive | how well the GNNs catch the start and the end of an attempt, and whether the transductive setting changes it |
-| `later_days_results.ipynb` | A: the trained grid without and with the later days in the test graph. B: PNA and GIN trained without and with them. Scores per typology, Shapley values, GNNExplainer weights and pictures | do the days after the cutoff help, and why (sections 10 and 11) |
-| `random_split_results.ipynb` | scores of the random-split grid, GNNExplainer weights by the split of the neighbour, pictures | what changes when an attempt's other transactions are in training (scores optimistic on purpose) |
-| `explanations.ipynb` | one explanation for LightGBM, PNA and GIN in every HI-Small setting: groups of inputs, GNNExplainer, the attempt changed, first against last transaction | do the models use the transaction's features or the graph, and do they use the typology |
+| `later_days_results.ipynb` | A: the trained grid without and with the later days in the test graph. B: PNA and GIN trained without and with them. Scores per typology | do the days after the cutoff help (sections 10 and 11) |
+| `random_split_results.ipynb` | scores of the random-split grid; scores against the attempt's transactions in training | what changes when an attempt's other transactions are in training (scores optimistic on purpose) |
 | `lone_and_chain_scores_elliptic.ipynb` | test scores of lone illicit transactions and of illicit chains | does the Elliptic++ grid catch chains better than lone transactions |
+
+## Explanations
+
+| Notebook | Where | What it does |
+|---|---|---|
+| `explanations_runs.ipynb` | Kaggle | runs `mode=explain`: SHAP values for the three LightGBM models, GNNExplainer for the trained PNA and GIN on c2 and c4 in every setting. Nothing is trained |
+| `explanations_results.ipynb` | laptop | every explanation table and picture: which columns drive the LightGBM score, which neighbour transactions matter to the GNNs, first against last transaction of an attempt |
 
 ## Other files
 
 | File | What it is |
 |---|---|
-| `explanation_pictures.py` | the GNNExplainer picture, used by `later_days_results` and `random_split_results` |
+| `explanation_pictures.py` | the GNNExplainer picture, used by `explanations_results` |
 | `thesis_figures.mplstyle` | the matplotlib style of every thesis figure |
