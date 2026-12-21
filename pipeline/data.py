@@ -81,6 +81,26 @@ def make_trainval_graph(graphs):
                 eval_mask=torch.ones(n_all, dtype=torch.bool), num_nodes=val.num_nodes)
 
 
+def rewire(graphs):
+    '''Random rewiring: the receivers are shuffled among the edges of each split's own window, so who pays whom is
+    random and every account keeps its numbers of sent and received transactions. Every run gets the same graph.'''
+    rng, start = torch.Generator().manual_seed(0), 0
+    receiver = graphs['test'].edge_index[1].clone()
+    for split in SPLITS:   # the snapshots stay cumulative
+        graph = graphs[split]
+        stop = graph.edge_index.shape[1]
+        receiver[start:stop] = receiver[start:stop][torch.randperm(stop - start, generator=rng)]
+        graph.edge_index = torch.stack([graph.edge_index[0], receiver[:stop]])
+        start = stop
+
+
+def to_noise(graphs, field):
+    '''graph.edge_attr or graph.x becomes standard normal noise: one row per edge or account, the same in every snapshot.'''
+    noise = torch.randn(graphs['test'][field].shape, generator=torch.Generator().manual_seed(0))
+    for graph in graphs.values():
+        graph[field] = noise[:len(graph[field])]
+
+
 def use_whole_graph(graphs, data_dir, later_days, split_method):
     '''Transductive setting: every split gets every edge of the test snapshot (+ the later days, never scored) and keeps
     its own scored edges and labels, or takes those of a random or community split. Returns the label of every edge.'''

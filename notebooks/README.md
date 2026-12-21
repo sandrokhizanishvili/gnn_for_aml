@@ -21,6 +21,7 @@ pipeline code lives here. Kaggle notebooks need a GPU; the others run on a lapto
 | `gnn_tuned_gfp_runs.ipynb` | four operators on c4, c5 with the tuned GFP columns | do tuned graph features help (section 4) |
 | `gnn_reverse_ports_ego_runs.ipynb` | one operator on c2 with reverse message passing, port numbers, ego IDs | do these three additions help (section 5) |
 | `gnn_transductive_runs.ipynb` | the grid in the transductive setting; switches for the later days and the random split | sections 9 and 11, and the random-split runs |
+| `gnn_rewiring_noise_runs.ipynb` | PNA and GIN on c2, transductive: random rewiring, edge feature noise, node feature noise | does a GNN use the connections, the edge features or the account features |
 | `gnn_fixed_architecture_elliptic_runs.ipynb` | the GNN grid on Elliptic++ | the second dataset (section 8) |
 | `mlp_runs.ipynb` | the MLP search, then its final run | the MLP baseline (section 1) |
 

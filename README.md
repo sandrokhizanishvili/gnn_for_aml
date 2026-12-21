@@ -19,6 +19,7 @@ Elliptic++ (Bitcoin), runs the same grid.
 | Node encoding (`node_encoding`) | `none`, `rwpe16` (random-walk positional encoding) |
 | GFP sheet (`gfp_sheet`) | `default`, `tuned`: two settings of IBM's Graph Feature Preprocessor (GFP) |
 | Reverse message passing, port numbers, ego IDs | three adaptations of Egressy et al. (AAAI 2024), off by default |
+| Random rewiring, edge feature noise, node feature noise | three control runs that each break one input of the GNN, off by default |
 | Hyperparameters | one fixed architecture, then one search strategy for every model |
 | Baselines without a graph | LightGBM and an MLP on the same 93 inputs |
 
@@ -90,6 +91,7 @@ The result is in `outputs/train/gin/gin_mp-base_readout-full_dir-in/seed-42/resu
 | Grid, the same with a random split of the transactions | add `setting=transductive later_days=true split=random_transactions` | `outputs/train/<model>/*_split-random-transactions/` |
 | Grid, the same with every laundering attempt whole in one split | add `setting=transductive later_days=true split=random_attempts` | `outputs/train/<model>/*_split-random-attempts/` |
 | Grid, the same with every community of accounts whole in one split | `python prepare_data.py step=communities` once (`data/communities.pt`), then add `setting=transductive later_days=true split=communities` | `outputs/train/<model>/*_split-communities/` |
+| Random rewiring, edge feature noise, node feature noise (PNA and GIN on c2, 6 runs) | `python run.py -m model=pna,gin feature_config=c2 setting=transductive split=temporal random_rewiring=true`, then with `edge_feature_noise=true`, then with `node_feature_noise=true` instead | `outputs/train/<model>/*_rewired/`, `*_edge-noise/`, `*_node-noise/` |
 | Grid, five seeds | add `seed=42,43,44,45,46` | `outputs/train/<model>/<run>/seed-<s>/` |
 | Any transductive grid on Elliptic++ (not `split=random_attempts`) | add `dataset=elliptic`; once before: `python prepare_data.py dataset=elliptic step=later_days`, then `step=communities` | `outputs/elliptic/train/<model>/` |
 | Node encoding (8 runs) | `python run.py -m model=gin,pna,gat,transformer feature_config=c4,c5 node_encoding=rwpe16` | `outputs/train/<model>/*_enc-rwpe16/` |
@@ -176,6 +178,7 @@ what each one holds and what it is for.
 | `gnn_fixed_architecture_runs.ipynb` | one operator (`MODEL`) on c1..c7 | |
 | `gnn_fixed_architecture_elliptic_runs.ipynb` | the same on Elliptic++ | input: a dataset with the files of `data/elliptic/` (name in `conf/dataset/elliptic.yaml`) |
 | `gnn_transductive_runs.ipynb` | the same with `setting=transductive`; `LATER_DAYS` adds `later_days=true`, `SPLIT` sets `split` | records the time per epoch and the GPU memory; also needs `hi-small-later-days` |
+| `gnn_rewiring_noise_runs.ipynb` | PNA and GIN on c2, transductive, three control runs each: random rewiring, edge feature noise, node feature noise | |
 | `gnn_parameter_matched_runs.ipynb` | the same with a larger `hidden` (GIN, GATv2 304; Transformer 236), so the operator has PNA's parameter count within 4.1% | its `results_small.zip` adds `_h-<hidden>` to the run folders; the runs keep the fixed-architecture names |
 | `gnn_node_encoding_runs.ipynb` | four operators on c4, c5 with `node_encoding=rwpe16` | also needs `hi-small-rwpe` |
 | `gnn_tuned_gfp_runs.ipynb` | four operators on c4, c5 with `gfp_sheet=tuned` | also needs `hi-small-gfp-tuned` |
@@ -221,7 +224,7 @@ pictures of `later_days_results.ipynb` and `random_split_results.ipynb`.
 | `outputs/logs/<timestamp>/` | overrides of one launch; on Cineca also the job logs |
 
 - **Run name:** `<model>_mp-<mp>_readout-<readout>_dir-in`. Added when used: `_enc-rwpe16`, `_gfp-tuned`, `_ports`,
-  `_ego`, `_transductive`, `_later-days`, `_split-random-transactions`; reverse message passing turns `_dir-in` into `_dir-both`. LightGBM and MLP:
+  `_ego`, `_transductive`, `_later-days`, `_split-random-transactions`, `_rewired`, `_edge-noise`, `_node-noise`; reverse message passing turns `_dir-in` into `_dir-both`. LightGBM and MLP:
   `<model>_readout-<readout>`, with `_split-<split>` for LightGBM on another split.
 - **`results.json`:** seven metrics on train, validation and test (F1, precision, recall, PR-AUC, ROC-AUC, precision
   and recall in the top 5%), the threshold, the best epoch and the hyperparameters. In `rescore/`: the test metrics
@@ -284,6 +287,29 @@ pictures of `later_days_results.ipynb` and `random_split_results.ipynb`.
   reads `data/communities.pt`). In a fixed random order the communities fill train, then validation, then test. An
   account sends all its transactions in one split. 4% of the transactions link accounts of two splits, among them a
   quarter of the laundering ones; the laundering rate differs between the splits.
+
+**Random rewiring and feature noise** (`random_rewiring`, `edge_feature_noise`, `node_feature_noise`, default `false`)
+
+Three control runs. Each breaks one input of the GNN and trains it from scratch; the rest of the run is unchanged.
+
+| Switch | What is broken | What stays real |
+|---|---|---|
+| `random_rewiring=true` | who pays whom | edge features, account features, labels |
+| `edge_feature_noise=true` | the edge columns, in message passing and at the readout | connections, account features |
+| `node_feature_noise=true` | the 6 account-type columns | connections, edge features |
+
+- **Rewiring.** The receivers are shuffled among the transactions of each time window (train, validation, test). Every
+  account keeps its number of sent and received transactions; a transaction keeps its sender, features and label.
+- **Noise.** Standard normal values. An edge has the same noise in message passing and at the readout.
+- One fixed shuffle and one fixed noise draw for every run.
+- A GNN in mode train, without the later days or a node encoding; any setting and split.
+- The GFP columns are computed on the real graph: a rewired run that uses them still sees the real connections
+  through them. The planned runs use c2, which has no GFP columns.
+
+| Whole graph | Real | Rewired |
+|---|---|---|
+| Transactions from an account to itself | 590,819 | 63 |
+| Distinct (sender, receiver) pairs | 1,015,069 | 4,994,690 |
 
 **Speed settings** (on by default in mode train, rescore and explain)
 

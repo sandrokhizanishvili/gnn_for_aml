@@ -7,6 +7,9 @@
     python run.py model=gin feature_config=c5 setting=transductive later_days=true split=random_transactions   the same, random split
     python run.py model=gin feature_config=c5 setting=transductive later_days=true split=random_attempts   the same, whole attempts
     python run.py model=gin feature_config=c5 setting=transductive later_days=true split=communities   the same, whole communities
+    python run.py model=gin feature_config=c2 setting=transductive split=temporal random_rewiring=true   every transaction gets a random receiver
+    python run.py model=gin feature_config=c2 setting=transductive split=temporal edge_feature_noise=true   the edge features become noise
+    python run.py model=gin feature_config=c2 setting=transductive split=temporal node_feature_noise=true   the account features become noise
     python run.py -m tuning=gnn/search machine=leonardo             the GNN search: 4 workers per (model, feature_config)
     python run.py -m tuning=gnn/final machine=leonardo              the 5-seed retrain of every frozen winner
     python run.py -m tuning=lightgbm/search                         the LightGBM search (one job; same with mlp)
@@ -38,6 +41,8 @@ from pipeline import data, explain, metrics, results, tune
 from pipeline.gnn import model as gnn_model, train as gnn_train, tune as gnn_tune
 from pipeline.lightgbm import model as lgb_model, train as lgb_train, tune as lgb_tune
 from pipeline.mlp import model as mlp_model, train as mlp_train, tune as mlp_tune
+
+CONTROLS = {'random_rewiring': '_rewired', 'edge_feature_noise': '_edge-noise', 'node_feature_noise': '_node-noise'}   # switch: run name suffix
 
 
 def recipe_of(hp):
@@ -344,6 +349,9 @@ def main(cfg):
     assert cfg['split'] == 'temporal' or ((cfg['setting'] == 'transductive' or no_graph) and (
         cfg['split'] in ('random_transactions', 'communities') or (cfg['split'] == 'random_attempts' and cfg['dataset']['name'] == 'hi_small'))), \
         'split=random_transactions, random_attempts (HI-Small only) and communities need setting=transductive or LightGBM in mode train; every other run is split=temporal'
+    controls = [switch for switch in CONTROLS if cfg[switch]]
+    assert not controls or (model['kind'] == 'gnn' and mode == 'train' and not cfg['later_days'] and cfg['node_encoding'] == 'none'), \
+        f'{", ".join(CONTROLS)} run a GNN in mode train, without the later days or a node encoding'
     if model['kind'] == 'tabular':
         assert mode != 'train' or 'params' in hp, f"mode train needs fixed values (hyperparameters=lightgbm/fixed); a search runs as tuning={model['name']}/search, then tuning={model['name']}/final"
         assert cfg['node_encoding'] == 'none', 'the tabular models use the 6 entity one-hots only'
@@ -355,6 +363,7 @@ def main(cfg):
                                  cfg['later_days'], cfg['split'])
         if model.get('local', 'gin') != 'gin':
             name += f"_local-{model['local']}"
+        name += ''.join(CONTROLS[switch] for switch in controls)
     out_dir = results.run_dir(cfg, name)
     if os.path.exists(f"{out_dir}/{'recipe.json' if mode == 'tune' else 'results.json'}"):
         print(f'{out_dir}: already finished, nothing to do')
@@ -365,6 +374,12 @@ def main(cfg):
     results.save_config(cfg, out_dir)
     splits = ('train', 'val') if mode == 'tune' else data.SPLITS   # a search never reads the test snapshot
     graphs, col_sets, node_dim = data.load_graphs(cfg['paths']['data'], cfg['gfp_sheet'], splits)
+    if cfg['random_rewiring']:
+        data.rewire(graphs)
+    if cfg['edge_feature_noise']:
+        data.to_noise(graphs, 'edge_attr')
+    if cfg['node_feature_noise']:
+        data.to_noise(graphs, 'x')
     labels = None
     if cfg['setting'] == 'transductive' or cfg['split'] != 'temporal':
         labels = data.use_whole_graph(graphs, cfg['paths']['data'], cfg['later_days'], cfg['split'])

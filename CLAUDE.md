@@ -69,6 +69,11 @@ the map of the folders are in the parent `../CLAUDE.md`.
   the same split. The transductive setting runs a GNN in mode train and explain only. LightGBM in mode train takes the
   three splits without a setting (it has no message passing) and scores the same rows as the GNNs; its run name gets
   the same `_split-` suffix.
+- **Three control switches, one per idea.** `random_rewiring=true` shuffles the receivers among the edges of each
+  split's own window (`rewire` in `pipeline/data.py`, run name suffix `_rewired`); `edge_feature_noise=true` and
+  `node_feature_noise=true` replace `edge_attr` or `x` by standard normal noise (`to_noise`, suffixes `_edge-noise`,
+  `_node-noise`). One fixed shuffle and noise draw for every run. They are applied right after the graphs are loaded,
+  so they work in any setting and split; a GNN in mode train only, without the later days or a node encoding.
 - **Later days: neighbours only, nothing retrained.** `prepare_data.py step=later_days` writes `later_days.pt` (the
   1,108 transactions after the cutoff with the features of the graph files, the laundering attempts of the patterns
   file); `add_later_days` in `pipeline/data.py` appends them to the test graph in memory. `mode=rescore` (a trained
