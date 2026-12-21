@@ -2,7 +2,7 @@
 
 Test scores of every finished experiment in this repository; their train and validation scores are in section 14.
 Data: IBM AML HI-Small, split in time 60 / 20 / 20 (sections 1 to 7 and 9 to 11), at random (sections 12 and 13) or
-by community (section 15); Elliptic++ in section 8.
+by community (section 15); Elliptic++ in section 8. Section 17 has LightGBM on all four splits.
 
 How to read the tables:
 - Every score is in percent (61.3 means 0.613), on the test split unless the table says otherwise.
@@ -1197,6 +1197,21 @@ Its LightGBM table above already shows all three splits.
 | c7 | Transformer | 27.4 / 22.2 | 28.2 / 25.2 | 26.6 / 19.8 | 20.6 / 12.9 |
 | c7 | PNA | 42.6 / 32.9 | 56.5 / 52.9 | 34.1 / 23.9 | 37.1 / 26.3 |
 
+### Section 17: LightGBM on the four splits
+
+Mean ± standard deviation over the five seeds. The model is fitted on train only, so validation is held out.
+
+| Split | Scored on | F1 | Precision | Recall | PR-AUC |
+|---|---|---|---|---|---|
+| Temporal | train | 63.3 ± 0.7 | 87.7 ± 2.3 | 49.5 ± 1.5 | 66.8 ± 0.2 |
+| | validation | 59.4 ± 0.4 | 79.4 ± 3.5 | 47.5 ± 1.0 | 55.1 ± 0.7 |
+| Random transactions | train | 65.4 ± 0.5 | 88.3 ± 2.0 | 51.9 ± 1.1 | 68.6 ± 0.4 |
+| | validation | 54.6 ± 0.3 | 78.2 ± 3.3 | 42.0 ± 0.9 | 49.5 ± 0.1 |
+| Random attempts | train | 64.5 ± 0.7 | 83.8 ± 2.2 | 52.5 ± 1.6 | 67.1 ± 0.5 |
+| | validation | 59.3 ± 0.5 | 78.0 ± 1.9 | 47.8 ± 1.0 | 54.7 ± 0.3 |
+| Communities | train | 69.3 ± 0.4 | 86.5 ± 2.4 | 57.8 ± 0.8 | 72.4 ± 1.0 |
+| | validation | 51.2 ± 0.6 | 75.0 ± 1.8 | 38.9 ± 1.1 | 44.5 ± 0.3 |
+
 ## 15. Transductive with a split by community
 
 `outputs/train/<model>/<run>_transductive_later-days_split-communities/`. The accounts are grouped into communities
@@ -1345,6 +1360,44 @@ the last ones hardly (3.3 and 1.6). The part of the own features is about the sa
 **Limits.** One seed per GNN. All but one of the 669 attempt transactions are ACH payments, but only about 80% of the licit
 control neighbours are, so the control of the features is a little weak. Shapley values of single transactions are noisy; only
 averages are used. The test sets of the three other splits differ from that of the time split.
+
+## 17. LightGBM on the four splits
+
+`outputs/train/lightgbm/lightgbm_readout-full[_split-<split>]/`, run in `notebooks/lightgbm_splits_runs.ipynb`.
+LightGBM on the 93 input columns, on the splits of sections 11, 12, 13 and 15. It scores the same transactions as the
+GNNs of those sections. The eight values of the search winner of section 1 are used; nothing is searched again. The
+model is fitted on the train rows only, up to 1,000 trees. The number of trees (best validation PR-AUC, checked every
+25 trees) and the threshold come from validation. Five seeds (42–46), mean ± standard deviation; the seed changes the
+model, not the split.
+
+| Split | PR-AUC | F1 | Precision | Recall | Trees |
+|---|---|---|---|---|---|
+| Temporal | 47.7 ± 0.7 | 51.5 ± 1.0 | 64.5 ± 3.4 | 42.9 ± 0.9 | 975 to 1,000 |
+| Random transactions | 51.7 ± 0.2 | 57.0 ± 0.3 | 78.1 ± 2.7 | 45.0 ± 1.2 | 950 to 1,000 |
+| Random attempts | 51.4 ± 0.2 | 56.2 ± 0.3 | 74.6 ± 2.0 | 45.1 ± 1.0 | 950 to 1,000 |
+| Communities | 44.1 ± 0.2 | 50.5 ± 0.3 | 69.8 ± 2.7 | 39.6 ± 1.0 | 850 to 1,000 |
+
+Test PR-AUC against PNA on the same columns (seed 42; sections 11, 12, 13 and 15):
+
+| Split | LightGBM | PNA c3 (no message passing) | PNA c4 (message passing) |
+|---|---|---|---|
+| Temporal | 47.7 | 43.2 | 58.0 |
+| Random transactions | 51.7 | 48.4 | 60.1 |
+| Random attempts | 51.4 | 48.9 | 60.8 |
+| Communities | 44.1 | 45.2 | 54.1 |
+
+- Not like for like with section 1: there LightGBM was refitted on train + validation, here on train only. The
+  temporal row is the reference for the three other rows.
+- The split moves LightGBM as it moves the GNNs: against the temporal split, test PR-AUC is 4.0 points higher with the
+  random split of the transactions, 3.7 higher with the random split of the attempts and 3.6 lower with the community
+  split. The test sets differ and hold different shares of laundering (0.113%, 0.089%, 0.093%, 0.071%), which also
+  moves PR-AUC.
+- Without message passing, LightGBM and PNA are close: LightGBM is 4.5, 3.3 and 2.4 points above PNA c3 on the first
+  three splits and 1.1 below on the community split. PNA has one seed, with a noise of about 2 points.
+- With message passing, PNA c4 is 8.4 to 10.3 points above LightGBM on every split. The gain of the graph does not
+  depend on the split.
+- 15 of the 20 runs keep all 1,000 trees, the cap, so more trees might score a little higher.
+- On the community split the train score is far above validation and test (section 14), as for the GNNs of section 15.
 
 ## Not in this file
 

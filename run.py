@@ -13,6 +13,7 @@
     python run.py -m tuning=lightgbm/final                          its frozen winner (recipe.json) x 5 seeds
     python run.py -m tuning=lightgbm/final feature_config=c1,c7 seed=42   the same winner on the baseline / GFP columns only
     python run.py model=lightgbm hyperparameters=lightgbm/fixed     LightGBM with fixed values, no search
+    python run.py model=lightgbm hyperparameters=lightgbm/fixed split=communities   the same on another split (no setting needed)
     python run.py mode=check machine=leonardo                       environment test on a GPU node
     python run.py mode=rescore model=pna feature_config=c2          a trained GNN scored again, the later days in the test graph
     python run.py mode=explain model=pna feature_config=c2          explanations of test transactions (later_days=true: the same + the days after the cutoff)
@@ -339,13 +340,16 @@ def main(cfg):
         'setting=transductive runs a GNN in mode train or explain without a node encoding; every other run is setting=inductive'
     assert not cfg['later_days'] or cfg['setting'] == 'transductive' or (mode == 'explain' and model['kind'] == 'gnn'), \
         'later_days=true needs setting=transductive, or mode explain of a GNN'
-    assert cfg['split'] == 'temporal' or (cfg['setting'] == 'transductive' and (
+    no_graph = model['name'] == 'lightgbm' and mode == 'train'   # no message passing: a split needs no setting
+    assert cfg['split'] == 'temporal' or ((cfg['setting'] == 'transductive' or no_graph) and (
         cfg['split'] in ('random_transactions', 'communities') or (cfg['split'] == 'random_attempts' and cfg['dataset']['name'] == 'hi_small'))), \
-        'split=random_transactions, random_attempts (HI-Small only) and communities need setting=transductive; every other run is split=temporal'
+        'split=random_transactions, random_attempts (HI-Small only) and communities need setting=transductive or LightGBM in mode train; every other run is split=temporal'
     if model['kind'] == 'tabular':
         assert mode != 'train' or 'params' in hp, f"mode train needs fixed values (hyperparameters=lightgbm/fixed); a search runs as tuning={model['name']}/search, then tuning={model['name']}/final"
         assert cfg['node_encoding'] == 'none', 'the tabular models use the 6 entity one-hots only'
         name = f"{model['name']}_readout-{'full' if mode == 'tune' else cfg['feature_config']['readout']}"
+        if cfg['split'] != 'temporal':
+            name += f"_split-{cfg['split'].replace('_', '-')}"
     else:
         name = results.run_name(model['name'], cfg['feature_config'], hp, cfg['node_encoding'], cfg['gfp_sheet'], cfg['setting'],
                                  cfg['later_days'], cfg['split'])
@@ -362,7 +366,7 @@ def main(cfg):
     splits = ('train', 'val') if mode == 'tune' else data.SPLITS   # a search never reads the test snapshot
     graphs, col_sets, node_dim = data.load_graphs(cfg['paths']['data'], cfg['gfp_sheet'], splits)
     labels = None
-    if cfg['setting'] == 'transductive':
+    if cfg['setting'] == 'transductive' or cfg['split'] != 'temporal':
         labels = data.use_whole_graph(graphs, cfg['paths']['data'], cfg['later_days'], cfg['split'])
     if model['kind'] == 'gnn':
         node_dim = data.set_node_encoding(graphs, cfg['node_encoding'], cfg['paths']['data'])

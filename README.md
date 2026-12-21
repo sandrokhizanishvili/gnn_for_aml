@@ -113,6 +113,7 @@ The result is in `outputs/train/gin/gin_mp-base_readout-full_dir-in/seed-42/resu
 |---|---|---|
 | The winner on the baseline columns, then the GFP columns | `python run.py -m tuning=lightgbm/final feature_config=c1,c7 seed=42` | `outputs/final/lightgbm/lightgbm_readout-base/`, `lightgbm_readout-gfp/` |
 | Fixed values, no search (Elliptic++) | `python run.py -m dataset=elliptic model=lightgbm hyperparameters=lightgbm/fixed feature_config=c1,c3` | `outputs/elliptic/train/lightgbm/` |
+| The winner's values on the four splits x 5 seeds, all columns | `python run.py -m model=lightgbm hyperparameters=lightgbm/fixed hyperparameters.rounds=1000 feature_config=c3 split=temporal,random_transactions,random_attempts,communities seed=42,43,44,45,46` | `outputs/train/lightgbm/lightgbm_readout-full[_split-<split>]/` |
 
 **Later days** (no training)
 
@@ -196,6 +197,7 @@ The notebooks of runs made without the speed settings pass the old values (`SPEE
 | `gnn_fixed_architecture_results.ipynb` | tables and plots of the downloaded grid runs |
 | `lightgbm_feature_sets_runs.ipynb` | the LightGBM winner on the baseline columns, the GFP columns, both |
 | `lightgbm_elliptic_runs.ipynb` | LightGBM on Elliptic++ and its metrics |
+| `lightgbm_splits_runs.ipynb` | LightGBM on the four HI-Small splits, 5 seeds, and its metrics |
 | `lone_and_chain_scores_elliptic.ipynb` | test scores of lone illicit transactions and of illicit chains, every Elliptic++ GNN run |
 | `first_last_inductive_transductive.ipynb` | test PR-AUC of the first and last transaction of a laundering attempt, inductive and transductive runs on c2 |
 | `explanations.ipynb` | what LightGBM, PNA and GIN use in every HI-Small setting: the transaction's features, the GFP columns or the graph; first against last transaction of an attempt |
@@ -220,7 +222,7 @@ pictures of `later_days_results.ipynb` and `random_split_results.ipynb`.
 
 - **Run name:** `<model>_mp-<mp>_readout-<readout>_dir-in`. Added when used: `_enc-rwpe16`, `_gfp-tuned`, `_ports`,
   `_ego`, `_transductive`, `_later-days`, `_split-random-transactions`; reverse message passing turns `_dir-in` into `_dir-both`. LightGBM and MLP:
-  `<model>_readout-<readout>`.
+  `<model>_readout-<readout>`, with `_split-<split>` for LightGBM on another split.
 - **`results.json`:** seven metrics on train, validation and test (F1, precision, recall, PR-AUC, ROC-AUC, precision
   and recall in the top 5%), the threshold, the best epoch and the hyperparameters. In `rescore/`: the test metrics
   without the later days, with them, and those saved by the training run.
@@ -367,7 +369,9 @@ inductive GNN also with the later days in its test graph (`later_days=true`).
   columns, each with the 12 account-type columns. Values, rounds and threshold stay those of the search on all 93
   columns, so read the test PR-AUC (it does not use the threshold).
 - LightGBM also has a mode train with fixed values (`hyperparameters=lightgbm/fixed`): fit on train, the round with
-  the best validation PR-AUC, the threshold on validation, test scored once.
+  the best validation PR-AUC, the threshold on validation, test scored once. This mode also takes
+  `split=random_transactions`, `random_attempts` or `communities`: the scored rows of each split are those of the
+  GNN runs on that split. LightGBM has no message passing, so it needs no `setting`.
 
 ## Elliptic++
 

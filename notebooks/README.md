@@ -38,6 +38,7 @@ pipeline code lives here. Kaggle notebooks need a GPU; the others run on a lapto
 |---|---|---|
 | `lightgbm_feature_sets_runs.ipynb` | the LightGBM winner on the baseline columns, the GFP columns, both | how much the graph features add (section 1) |
 | `lightgbm_elliptic_runs.ipynb` | LightGBM on Elliptic++ | the baseline of the second dataset (section 8) |
+| `lightgbm_splits_runs.ipynb` | LightGBM on the temporal, the two random and the community split of HI-Small, 5 seeds | what a model without a graph scores on the splits of the GNNs |
 
 ## Results
 
