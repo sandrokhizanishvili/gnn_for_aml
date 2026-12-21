@@ -69,8 +69,9 @@ the map of the folders are in the parent `../CLAUDE.md`.
   the same split. The transductive setting runs a GNN in mode train and explain only. LightGBM in mode train takes the
   three splits without a setting (it has no message passing) and scores the same rows as the GNNs; its run name gets
   the same `_split-` suffix.
-- **Three control switches, one per idea.** `random_rewiring=true` shuffles the receivers among the edges of each
-  split's own window (`rewire` in `pipeline/data.py`, run name suffix `_rewired`); `edge_feature_noise=true` and
+- **Three control switches, one per idea.** `random_rewiring=true` shuffles the receivers among the (sender, receiver)
+  pairs, so an account keeps its number of partners and all transactions of a pair move together (`rewire` in
+  `pipeline/data.py`, run name suffix `_rewired`; per transaction the batch does not fit the GPU); `edge_feature_noise=true` and
   `node_feature_noise=true` replace `edge_attr` or `x` by standard normal noise (`to_noise`, suffixes `_edge-noise`,
   `_node-noise`). One fixed shuffle and noise draw for every run. They are applied right after the graphs are loaded,
   so they work in any setting and split; a GNN in mode train only, without the later days or a node encoding.
@@ -79,10 +80,13 @@ the map of the folders are in the parent `../CLAUDE.md`.
   file); `add_later_days` in `pipeline/data.py` appends them to the test graph in memory. `mode=rescore` (a trained
   GNN scores the test rows without and with them) reads the model of the finished run with the same options. A later edge
   is never scored or explained. The graph files and every other mode are untouched.
-- **One explanation for every experiment.** `mode=explain` (`pipeline/explain.py`) runs the same tests on every trained GNN
-  and the LightGBM final: README, "Explanations". Test rows only, the same rule for the explained rows in every split. It
-  writes to `outputs/explanations/`, read by `notebooks/explanations.ipynb` only; `outputs/explain/` holds the runs of the
-  earlier version, still read by the older notebooks and the thesis.
+- **One explanation for every experiment, library methods only.** `mode=explain` (`pipeline/explain.py`): SHAP values
+  (`shap.TreeExplainer`) for the LightGBM final, GNNExplainer (PyTorch Geometric) for every trained GNN: README,
+  "Explanations". No explanation method of our own. Test rows only, the same rule for the explained rows in every split.
+  Two notebooks: `explanations_runs.ipynb` (Kaggle) writes `outputs/explanations/`, `explanations_results.ipynb` reads
+  it. Earlier versions are kept, not maintained: `outputs/explanations_group_shapley/` and `outputs/explain/` (still
+  cited by the thesis; the second is read by `later_days_results.ipynb` and `random_split_results.ipynb` for its list
+  of explained transactions), `notebooks/old/`.
 - **Speed settings are on by default** in mode train, rescore and explain (`num_workers: 4`, `mixed_precision: true`
   in `hyperparameters/gnn/fixed.yaml`); the search stays in 32-bit (`mixed_precision: false` in `gnn/space.yaml`), and
   `mode=explain` always runs in 32-bit. The grids finished before this default ran without them: README, "Speed

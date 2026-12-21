@@ -82,16 +82,16 @@ def make_trainval_graph(graphs):
 
 
 def rewire(graphs):
-    '''Random rewiring: the receivers are shuffled among the edges of each split's own window, so who pays whom is
-    random and every account keeps its numbers of sent and received transactions. Every run gets the same graph.'''
-    rng, start = torch.Generator().manual_seed(0), 0
-    receiver = graphs['test'].edge_index[1].clone()
-    for split in SPLITS:   # the snapshots stay cumulative
-        graph = graphs[split]
-        stop = graph.edge_index.shape[1]
-        receiver[start:stop] = receiver[start:stop][torch.randperm(stop - start, generator=rng)]
-        graph.edge_index = torch.stack([graph.edge_index[0], receiver[:stop]])
-        start = stop
+    '''Random rewiring: every account keeps its number of partners, but the partners are random. The receivers are shuffled
+    among the (sender, receiver) pairs, so all transactions of a pair move together; payments of an account to itself
+    stay. Every run gets the same graph.'''
+    pairs, pair_of_edge = torch.unique(graphs['test'].edge_index, dim=1, return_inverse=True)
+    other = (pairs[0] != pairs[1]).nonzero().squeeze(1)   # the pairs of two different accounts
+    receiver = pairs[1].clone()
+    receiver[other] = pairs[1][other][torch.randperm(len(other), generator=torch.Generator().manual_seed(0))]
+    receiver = receiver[pair_of_edge]   # per edge of the test snapshot; the other snapshots are its first edges
+    for graph in graphs.values():
+        graph.edge_index = torch.stack([graph.edge_index[0], receiver[:graph.edge_index.shape[1]]])
 
 
 def to_noise(graphs, field):

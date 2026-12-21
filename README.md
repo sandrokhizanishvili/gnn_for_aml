@@ -70,7 +70,7 @@ The result is in `outputs/train/gin/gin_mp-base_readout-full_dir-in/seed-42/resu
 | `tune` | one search (an Optuna study) |
 | `final` | retrains the winner of a search |
 | `rescore` | a trained GNN scores the test rows without and with the days after the cutoff ("Later days") |
-| `explain` | what a trained model uses: the transaction's features, the GFP columns or the graph ("Explanations") |
+| `explain` | explanations of a trained model: SHAP values for LightGBM, GNNExplainer for a GNN ("Explanations") |
 | `check` | setup test |
 
 - Jobs can share a study with `worker=<n>`; never start the same worker number twice.
@@ -184,9 +184,8 @@ what each one holds and what it is for.
 | `gnn_tuned_gfp_runs.ipynb` | four operators on c4, c5 with `gfp_sheet=tuned` | also needs `hi-small-gfp-tuned` |
 | `gnn_reverse_ports_ego_runs.ipynb` | one operator (`MODEL`) on c2, six runs: fixed architecture, each adaptation alone, reverse + ports, all three | writes to `outputs/reverse_ports_ego/`; records the GPU memory |
 | `gnn_rescore_runs.ipynb` | `mode=rescore` for the grid: the test rows without and with the later days | also needs `hi-small-later-days` and `hi-small-grid-models` (the `best.pt` and `results.json` of the grid runs) |
-| `gnn_explain_runs.ipynb` | `mode=explain` for LightGBM and the trained PNA and GIN on c2 and c4, every setting (`MODEL`) | also needs `hi-small-later-days`, `hi-small-communities` and a dataset of the trained models (`MODELS`) |
+| `explanations_runs.ipynb` | `mode=explain` for LightGBM and the trained PNA and GIN on c2 and c4, every setting (`MODEL`) | also needs `hi-small-later-days`, `hi-small-communities` and a dataset of the trained models (`MODELS`) |
 | `mlp_runs.ipynb` | the MLP search, then its final | |
-| `first_transaction_explanations.ipynb` | which inputs make PNA (c2) and LightGBM catch the first transaction of a pattern | also needs `ealtman2019/ibm-transactions-for-anti-money-laundering-aml` and a dataset with PNA's `best.pt` + `results.json` and the LightGBM `final.txt` files |
 
 The notebooks of runs made without the speed settings pass the old values (`SPEED`), so a rerun repeats them.
 
@@ -203,13 +202,14 @@ The notebooks of runs made without the speed settings pass the old values (`SPEE
 | `lightgbm_splits_runs.ipynb` | LightGBM on the four HI-Small splits, 5 seeds, and its metrics |
 | `lone_and_chain_scores_elliptic.ipynb` | test scores of lone illicit transactions and of illicit chains, every Elliptic++ GNN run |
 | `first_last_inductive_transductive.ipynb` | test PR-AUC of the first and last transaction of a laundering attempt, inductive and transductive runs on c2 |
-| `explanations.ipynb` | what LightGBM, PNA and GIN use in every HI-Small setting: the transaction's features, the GFP columns or the graph; first against last transaction of an attempt |
-| `later_days_results.ipynb` | the later days. A, inductive: the trained grid scored without and with them, Shapley values, GNNExplainer weights and pictures. B, transductive: PNA and GIN (c2) trained without and with them, detection per typology, GNNExplainer weights and pictures |
-| `random_split_results.ipynb` | scores of the random-split grid, GNNExplainer weights by the split of the neighbour, pictures |
+| `explanations_results.ipynb` | every explanation: the SHAP values of the three LightGBM models, the GNNExplainer weights of PNA and GIN in every HI-Small setting, first against last transaction of an attempt |
+| `later_days_results.ipynb` | the later days. A, inductive: the trained grid scored without and with them. B, transductive: PNA and GIN (c2) trained without and with them, detection per typology |
+| `random_split_results.ipynb` | scores of the random-split grid; scores against the attempt's transactions in training |
 | `community_split.ipynb` | the communities of accounts and the split built from them: sizes, the three splits, transactions between splits, laundering attempts, the four splits side by side, Louvain against Leiden (needs `igraph`, `leidenalg`) |
 
 `thesis_figures.mplstyle` is the matplotlib style of every thesis figure. `explanation_pictures.py` draws the GNNExplainer
-pictures of `later_days_results.ipynb` and `random_split_results.ipynb`.
+pictures of `explanations_results.ipynb`. `old/` holds earlier explanation notebooks as they were run; they are not
+maintained.
 
 ## Outputs
 
@@ -220,7 +220,7 @@ pictures of `later_days_results.ipynb` and `random_split_results.ipynb`.
 | `outputs/final/<model>/<run>/seed-<s>/` | as in `train/`, with `final.pt` (LightGBM: `final.txt`) |
 | `outputs/final/<model>/<run>/` | `batch_summary_final.csv`, `seed_summary_final.csv` |
 | `outputs/rescore/<model>/<run>/seed-<s>/` | `results.json`, `predictions.csv` (per test edge: `prob`, `prob_later_days`), `config.yaml` |
-| `outputs/explanations/<model>/<run>/seed-<s>/` | `shapley.csv`, `results.json`; LightGBM: `shap_columns.npz`; GNN: `changed_attempts.csv`, `edge_weights.csv` |
+| `outputs/explanations/<model>/<run>/seed-<s>/` | `rows.csv` (the explained transactions), `results.json`; LightGBM: `shap_columns.npz`; GNN: `edge_weights.csv` |
 | `outputs/logs/<timestamp>/` | overrides of one launch; on Cineca also the job logs |
 
 - **Run name:** `<model>_mp-<mp>_readout-<readout>_dir-in`. Added when used: `_enc-rwpe16`, `_gfp-tuned`, `_ports`,
@@ -294,12 +294,13 @@ Three control runs. Each breaks one input of the GNN and trains it from scratch;
 
 | Switch | What is broken | What stays real |
 |---|---|---|
-| `random_rewiring=true` | who pays whom | edge features, account features, labels |
+| `random_rewiring=true` | who an account's partners are | edge features, account features, labels, the number of partners of an account |
 | `edge_feature_noise=true` | the edge columns, in message passing and at the readout | connections, account features |
 | `node_feature_noise=true` | the 6 account-type columns | connections, edge features |
 
-- **Rewiring.** The receivers are shuffled among the transactions of each time window (train, validation, test). Every
-  account keeps its number of sent and received transactions; a transaction keeps its sender, features and label.
+- **Rewiring.** The receivers are shuffled among the (sender, receiver) pairs of the whole graph. An account that pays
+  10 accounts still pays 10 accounts, but random ones; all transactions of a pair move together to the new receiver.
+  Payments of an account to itself stay. A transaction keeps its sender, features and label.
 - **Noise.** Standard normal values. An edge has the same noise in message passing and at the readout.
 - One fixed shuffle and one fixed noise draw for every run.
 - A GNN in mode train, without the later days or a node encoding; any setting and split.
@@ -308,8 +309,15 @@ Three control runs. Each breaks one input of the GNN and trains it from scratch;
 
 | Whole graph | Real | Rewired |
 |---|---|---|
-| Transactions from an account to itself | 590,819 | 63 |
-| Distinct (sender, receiver) pairs | 1,015,069 | 4,994,690 |
+| Transactions from an account to itself | 590,819 | 590,979 |
+| Distinct (sender, receiver) pairs | 1,015,069 | 1,014,102 |
+| Accounts with another number of receivers / of senders than before | | 22 / 746 of 515,070 |
+| Transactions between two accounts that kept their real receiver | | 0.0002% |
+
+- A few random receivers fall on an account the sender already pays, or on the sender itself: the reason for the
+  small differences in the table.
+- Shuffling the receivers per transaction instead (every transaction its own random receiver) gives an account many
+  more partners: a training batch then holds four times more edges and does not fit a 15 GB GPU.
 
 **Speed settings** (on by default in mode train, rescore and explain)
 
@@ -345,21 +353,18 @@ window, 64 end in those days. The later days are put back as neighbours only; no
 
 **Explanations** (`mode=explain`, `pipeline/explain.py`)
 
-Explained, in every split: the test transactions of the laundering attempts of two or more transactions, the other
-test laundering, and 1,000 random licit test transactions. Each model runs on the graph of its options; a trained
-inductive GNN also with the later days in its test graph (`later_days=true`).
+Library methods only, on test transactions. Each model runs on the graph of its options; a trained inductive GNN also
+with the later days in its test graph (`later_days=true`).
 
-| Test | Models | What it does |
-|---|---|---|
-| Shapley values of groups of inputs | LightGBM, GNN | divides the score (log-odds) over 13 groups: 7 of own features, 4 of GFP columns, the neighbour links and the neighbour features |
-| Shapley values per column | LightGBM | exact (TreeSHAP) |
-| GNNExplainer | GNN | one weight per neighbour edge; ROC-AUC between the edges of the same attempt, other laundering and licit edges, all one step away |
-| The attempt changed | GNN | the score with the features of the attempt's other edges made neutral, then with these edges removed; control: the same on as many licit edges at the same distance, ACH ones first |
+| Model | Method | Explained transactions | What it gives |
+|---|---|---|---|
+| LightGBM | SHAP values (TreeSHAP, `shap.TreeExplainer`) | the test transactions of the laundering attempts of two or more transactions, the other test laundering, 1,000 random licit test transactions | one value per column and transaction, in log-odds; the values and the base value add up to the score |
+| GNN | GNNExplainer (`torch_geometric.explain`, 100 epochs, one mask value per edge) | the test transactions of the laundering attempts of two or more transactions | one weight between 0 and 1 per neighbour edge of the sampled neighbourhood, with its kind (same attempt, other laundering, licit) and its distance (one or two steps) |
 
-- Neutral features are those of random licit test transactions. A group is added in 20 random orders, each with its own
-  neutral values. The values of one transaction are noisy; their averages are not (checked against the exact values of
-  the `shap` package on a small made-up model).
-- The last two tests explain the attempt transactions only.
+- The same rule picks the explained transactions in every split.
+- No explainer says which columns a GNN uses: PyTorch Geometric documents explanations for edges and node features, and
+  the transaction columns are edge features. That question is left to the training runs (feature configurations, random
+  rewiring, feature noise).
 
 **Reverse message passing, port numbers, ego IDs** (Egressy et al., AAAI 2024; switches in `fixed.yaml`)
 
@@ -516,7 +521,7 @@ pipeline/
   metrics.py             threshold sweep, the seven metrics
   results.py             output files: results.json, predictions.csv, curves.png
   tune.py                the search every model shares (Optuna study, trial loop)
-  explain.py             what a trained model uses: Shapley values, GNNExplainer, the attempt changed
+  explain.py             explanations of a trained model: SHAP values (LightGBM), GNNExplainer (GNN)
   gnn/                   model.py (the template; only the convolution differs), train.py, tune.py
   lightgbm/              model.py, train.py, tune.py
   mlp/                   model.py, train.py, tune.py

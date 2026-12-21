@@ -19,7 +19,7 @@ split: temporal         # temporal | random_transactions (stratified: same laund
                         # same, every laundering attempt whole in one split, by typology; HI-Small only) | communities (every community of
                         # accounts whole in one split, a transaction in the split of its sender); all but temporal:
                         # a GNN with setting=transductive, or LightGBM in mode train (no setting needed)
-random_rewiring: false      # true: every transaction gets a random receiver; each account keeps its number of sent and received ones
+random_rewiring: false      # true: every account keeps its number of partners, but the partners are random
 edge_feature_noise: false   # true: the edge features become random noise, in message passing and at the readout
 node_feature_noise: false   # true: the account features become random noise
                             # (the three switches: a GNN in mode train, without the later days or a node encoding)
