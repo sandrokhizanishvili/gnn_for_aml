@@ -175,7 +175,15 @@ def explain_test(cfg, name, out_dir, graphs, col_sets, node_dim, labels):
         booster = f"{results.run_root(cfg['paths']['outputs'], 'final', 'lightgbm', name)}/seed-{seed}/final.txt"
         used = col_sets[cfg['feature_config']['readout']] + list(range(len(col_sets['full']), X.shape[1]))
         np.savez_compressed(f'{out_dir}/shap_columns.npz', **explain.explain_lightgbm(booster, X[rows['edge_id'].to_numpy()][:, used]))
+        by_class = explain.rows_by_class(test, seed)
+        np.savez_compressed(f'{out_dir}/shap_by_class.npz', edge_id=by_class, label=test.y.numpy()[by_class],
+                            **explain.explain_lightgbm(booster, X[by_class][:, used]))
     else:
+        rows['target'] = 1   # the class GNNExplainer explains
+        if cfg['explained'] == 'by_class':   # every laundering test transaction and as many licit ones, each for its own class
+            ids = explain.rows_by_class(test, seed, n_licit=int(test.y[test.eval_mask].sum()))
+            rows = pd.DataFrame({'edge_id': ids, 'target': test.y.numpy()[ids]}).merge(
+                attempts[['edge_id', 'attempt', 'typology']].drop_duplicates('edge_id'), how='left')
         r = recipe_of(cfg['hyperparameters'])
         if labels is None:   # inductive: a snapshot labels its own window only
             n_train, n_val = (len(graphs[split].y) for split in ('train', 'val'))
@@ -183,9 +191,10 @@ def explain_test(cfg, name, out_dir, graphs, col_sets, node_dim, labels):
             if cfg['later_days']:
                 test, later_labels = data.add_later_days(test, cfg['paths']['data'])
                 labels = torch.cat([labels, later_labels])
-        trained = name.replace('_later-days', '') if cfg['setting'] == 'inductive' else name   # trained without them
+        trained = name.replace('_by-class', '').replace(f"_start-{cfg['explainer_start']}", '')
+        trained = trained.replace('_later-days', '') if cfg['setting'] == 'inductive' else trained   # trained without them
         model, mp_idx, readout_idx, _ = load_trained_gnn(cfg, trained, graphs, col_sets, node_dim, r)
-        rows, weights = explain.explain_gnn(model, test, labels.numpy(), rows, attempts, mp_idx, readout_idx, r, seed)
+        rows, weights = explain.explain_gnn(model, test, labels.numpy(), rows, attempts, mp_idx, readout_idx, r, seed + cfg['explainer_start'])
         weights.to_csv(f'{out_dir}/edge_weights.csv', index=False)
     rows.to_csv(f'{out_dir}/rows.csv', index=False)
     results.write_json_atomic(f'{out_dir}/results.json', {'run': name, 'seed': seed, 'explained': len(rows)})
@@ -332,6 +341,8 @@ def main(cfg):
         return check(cfg)
     hp, model, mode = cfg['hyperparameters'], cfg['model'], cfg['mode']
     assert hp['for'] == (model['name'] if model['kind'] == 'tabular' else 'gnn'), f"hyperparameters for {hp['for']}, model {model['name']}: lightgbm and mlp run as tuning=<model>/search and tuning=<model>/final"
+    assert (cfg['explained'] == 'attempts' and not cfg['explainer_start']) or (mode == 'explain' and model['kind'] == 'gnn'), \
+        'explained=by_class and explainer_start: mode explain of a GNN'
     later_days_mode = mode in ('rescore', 'explain')
     assert mode == 'train' or later_days_mode or 'search' in hp, f"mode {mode} needs hyperparameters={hp['for']}/space"
     assert not later_days_mode or model['kind'] == 'gnn' or (mode == 'explain' and model['name'] == 'lightgbm'), \
@@ -360,6 +371,10 @@ def main(cfg):
         if model.get('local', 'gin') != 'gin':
             name += f"_local-{model['local']}"
         name += ''.join(CONTROLS[switch] for switch in controls)
+        if cfg['explained'] == 'by_class':
+            name += '_by-class'
+        if cfg['explainer_start']:
+            name += f"_start-{cfg['explainer_start']}"
     out_dir = results.run_dir(cfg, name)
     if os.path.exists(f"{out_dir}/{'recipe.json' if mode == 'tune' else 'results.json'}"):
         print(f'{out_dir}: already finished, nothing to do')

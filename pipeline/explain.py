@@ -27,6 +27,14 @@ def explained_rows(data_dir, test):
     return rows.sort_values('edge_id').reset_index(drop=True), attempts
 
 
+def rows_by_class(test, seed, n_licit=10_000):
+    '''Every laundering test transaction and a random sample of licit ones: the transactions explained per class.'''
+    test_rows = test.eval_mask.nonzero().squeeze(1).numpy()
+    label = test.y.numpy()[test_rows]
+    licit = np.random.default_rng(seed).choice(test_rows[label == 0], n_licit, replace=False)
+    return np.sort(np.concatenate([test_rows[label == 1], licit]))
+
+
 def explain_lightgbm(model_file, X):
     '''The SHAP value of every column for every row of X, in log-odds: values + base value = the raw score of the row.'''
     explanation = shap.TreeExplainer(lgb.Booster(model_file=model_file))(X)
@@ -34,8 +42,9 @@ def explain_lightgbm(model_file, X):
 
 
 def explain_gnn(model, graph, labels, rows, attempts, mp_idx, readout_idx, r, seed):
-    '''GNNExplainer on the sampled neighbourhood of every explained transaction -> the rows with their score (logit), and one
-    weight per neighbour edge with its kind (same attempt | other laundering | licit) and distance (1 or 2 steps).'''
+    '''GNNExplainer on the sampled neighbourhood of every explained transaction, for the class in rows['target'] -> the rows
+    with their score (logit), and one weight per neighbour edge with its kind (same attempt | other laundering | licit) and
+    distance (1 or 2 steps).'''
     model.eval()
     model.mixed_precision = False   # 16-bit gradients can vanish without a gradient scaler
     explained = copy.copy(graph)
@@ -51,7 +60,7 @@ def explain_gnn(model, graph, labels, rows, attempts, mp_idx, readout_idx, r, se
         with torch.no_grad():
             scores.append(model(batch.x, batch.edge_index, batch.edge_attr, batch.edge_label_index, feats).item())
         torch.manual_seed(seed)
-        mask = explainer(batch.x, batch.edge_index, target=torch.ones(1, dtype=torch.long, device=device), index=0, edge_attr=batch.edge_attr,
+        mask = explainer(batch.x, batch.edge_index, target=torch.tensor([int(row['target'])], device=device), index=0, edge_attr=batch.edge_attr,
                          seed_index=batch.edge_label_index, seed_edge_feats=feats).edge_mask.detach().cpu().numpy()
         edge_id = batch.e_id.cpu().numpy()
         same = np.isin(edge_id, attempts['edge_id'][attempts['attempt'] == row['attempt']])

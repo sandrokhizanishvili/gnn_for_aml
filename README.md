@@ -132,6 +132,7 @@ The result is in `outputs/train/gin/gin_mp-base_readout-full_dir-in/seed-42/resu
 | LightGBM on the baseline, GFP and both column sets | `python run.py -m tuning=lightgbm/final mode=explain feature_config=c1,c5,c7 seed=42` | `outputs/explanations/lightgbm/` |
 | Inductive GNNs, without and with the later days in the test graph | `python run.py -m mode=explain model=pna,gin feature_config=c2,c4 later_days=false,true` | `outputs/explanations/<model>/` |
 | Transductive GNNs, every split | `python run.py -m mode=explain model=pna,gin feature_config=c2,c4 setting=transductive later_days=true split=temporal,random_transactions,random_attempts,communities` | `outputs/explanations/<model>/` |
+| Laundering and licit transactions, each for its own class, with two random starts of GNNExplainer | `python run.py -m mode=explain model=pna feature_config=c2 later_days=true explained=by_class explainer_start=0,1` | `outputs/explanations/pna/*_by-class[_start-1]/` |
 
 ## Where to run
 
@@ -362,6 +363,11 @@ later days in its test graph (`later_days=true`).
 | GNN | GNNExplainer (`torch_geometric.explain`, 100 epochs, one mask value per edge) | one weight between 0 and 1 per neighbour edge of the sampled neighbourhood, with its kind (same attempt, other laundering, licit) and its distance (one or two steps) |
 
 - The same rule picks the explained transactions in every split.
+- `explained=by_class` (a GNN) explains every laundering test transaction and as many random licit ones, each for its own
+  class. For LightGBM, `shap_by_class.npz` holds the SHAP values of every laundering test transaction and 10,000 random
+  licit ones.
+- `explainer_start=<n>` changes only the random start of GNNExplainer's mask: the same transactions explained again, to
+  see whether the weights are stable.
 - No explainer says which columns a GNN uses: PyTorch Geometric documents explanations for edges and node features, and
   the transaction columns are edge features. That question is left to the training runs (feature configurations, random
   rewiring, feature noise).

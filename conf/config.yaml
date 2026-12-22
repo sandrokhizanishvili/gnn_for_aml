@@ -24,6 +24,10 @@ edge_feature_noise: false   # true: the edge features become random noise, in me
 node_feature_noise: false   # true: the account features become random noise
                             # (the three switches: a GNN in mode train, without the later days or a node encoding)
 worker: 0              # tune only: several workers can share one study, each with its own number
+explained: attempts     # mode explain of a GNN: attempts (the test transactions of laundering attempts, for the laundering
+                        # class) | by_class (every laundering test transaction and as many random licit ones, each for its own class)
+explainer_start: 0      # mode explain of a GNN: the random start of GNNExplainer's mask is seed + explainer_start (another
+                        # start, the same transactions: is the explanation stable?)
 node_encoding: none     # none | rwpe8 | rwpe16   (random-walk columns appended to the 6 entity one-hots)
 gfp_sheet: default      # default | tuned        (which GFP sheet fills the 61 / 64 GFP columns)
 
