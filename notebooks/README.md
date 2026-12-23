@@ -48,6 +48,7 @@ pipeline code lives here. Kaggle notebooks need a GPU; the others run on a lapto
 | `later_days_results.ipynb` | A: the trained grid without and with the later days in the test graph. B: PNA and GIN trained without and with them. Scores per typology | do the days after the cutoff help (sections 10 and 11) |
 | `random_split_results.ipynb` | scores of the random-split grid; scores against the attempt's transactions in training | what changes when an attempt's other transactions are in training (scores optimistic on purpose) |
 | `lone_and_chain_scores_elliptic.ipynb` | test scores of lone illicit transactions and of illicit chains | does the Elliptic++ grid catch chains better than lone transactions |
+| `recall_at_k_results.ipynb` | test Recall@K (K = 0.1%, 0.5%, 1%, 5% of the test rows) of PNA, GIN, GATv2, Transformer on c2 and c4 in the seven HI-Small settings, from the saved `predictions.csv`; writes `outputs/recall_at_k.csv` | recall at a fixed share of flagged transactions, for comparing the settings |
 
 ## Explanations
 

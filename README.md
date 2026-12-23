@@ -206,6 +206,7 @@ The notebooks of runs made without the speed settings pass the old values (`SPEE
 | `explanations_results.ipynb` | every explanation: the SHAP values of the three LightGBM models, the GNNExplainer weights of PNA and GIN in every HI-Small setting, first against last transaction of an attempt |
 | `later_days_results.ipynb` | the later days. A, inductive: the trained grid scored without and with them. B, transductive: PNA and GIN (c2) trained without and with them, detection per typology |
 | `random_split_results.ipynb` | scores of the random-split grid; scores against the attempt's transactions in training |
+| `recall_at_k_results.ipynb` | test Recall@K (K = 0.1% to 5% of the test rows) of the four operators on c2 and c4 in the seven HI-Small settings, from the saved `predictions.csv` |
 | `community_split.ipynb` | the communities of accounts and the split built from them: sizes, the three splits, transactions between splits, laundering attempts, the four splits side by side, Louvain against Leiden (needs `igraph`, `leidenalg`) |
 
 `thesis_figures.mplstyle` is the matplotlib style of every thesis figure. `explanation_pictures.py` draws the GNNExplainer
