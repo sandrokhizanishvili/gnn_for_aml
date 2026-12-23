@@ -388,7 +388,7 @@ later days in its test graph (`later_days=true`).
 
 | Setting | Value |
 |---|---|
-| Sampler | Optuna TPE (seed 42, multivariate), 5 random start-up trials per bracket |
+| Sampler | Optuna TPE (seed 42, multivariate), TPE starts once 5 trials of the search have finished |
 | Pruner | Hyperband, reduction factor 3, 3 brackets; no early stopping |
 | Budget | 100 trials per study |
 | A full trial | GNN and MLP: 100 epochs at a constant learning rate; LightGBM: 1,000 rounds. Pruner checks at 4, 12, 36 epochs / 40, 120, 360 rounds |
