@@ -7,9 +7,10 @@ pipeline code lives here. Kaggle notebooks need a GPU; the others run on a lapto
 
 | Notebook | What it holds | What it is for |
 |---|---|---|
-| `EDA.ipynb` | HI-Small: transactions per day around the cutoff, graph size, self-loops, degrees, hubs, the split | knowing the data; two thesis figures |
+| `EDA.ipynb` | HI-Small: transactions per day around the cutoff, graph size, self-loops, degrees, hubs, the split, the random-walk encodings | knowing the data; two thesis figures |
 | `EDA_elliptic.ipynb` | Elliptic++: transactions per time step, graph size, labels, amounts, degrees, the split | knowing the second dataset |
 | `elliptic_data_preparation.ipynb` | the one command that builds the Elliptic++ graphs | making `data/elliptic/` |
+| `gfp_checks.ipynb` | small tests of the GFP library: the pattern sizes each feature counts, the ratio, batches against one call, cycle length 6 against 10, how long the laundering attempts last | the facts behind the GFP section of the thesis (needs WSL with snapml) |
 
 ## Training runs on Kaggle
 
