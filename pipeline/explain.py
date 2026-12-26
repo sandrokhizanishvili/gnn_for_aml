@@ -27,11 +27,12 @@ def explained_rows(data_dir, test):
     return rows.sort_values('edge_id').reset_index(drop=True), attempts
 
 
-def rows_by_class(test, seed, n_licit=10_000):
-    '''Every laundering test transaction and a random sample of licit ones: the transactions explained per class.'''
+def rows_by_class(test, seed):
+    '''Every laundering test transaction and as many random licit ones: the transactions explained per class, the same
+    for LightGBM and for a GNN.'''
     test_rows = test.eval_mask.nonzero().squeeze(1).numpy()
     label = test.y.numpy()[test_rows]
-    licit = np.random.default_rng(seed).choice(test_rows[label == 0], n_licit, replace=False)
+    licit = np.random.default_rng(seed).choice(test_rows[label == 0], int((label == 1).sum()), replace=False)
     return np.sort(np.concatenate([test_rows[label == 1], licit]))
 
 

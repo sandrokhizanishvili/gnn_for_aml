@@ -133,6 +133,7 @@ The result is in `outputs/train/gin/gin_mp-base_readout-full_dir-in/seed-42/resu
 | Inductive GNNs, without and with the later days in the test graph | `python run.py -m mode=explain model=pna,gin feature_config=c2,c4 later_days=false,true` | `outputs/explanations/<model>/` |
 | Transductive GNNs, every split | `python run.py -m mode=explain model=pna,gin feature_config=c2,c4 setting=transductive later_days=true split=temporal,random_transactions,random_attempts,communities` | `outputs/explanations/<model>/` |
 | Laundering and licit transactions, each for its own class, with two random starts of GNNExplainer | `python run.py -m mode=explain model=pna feature_config=c2 later_days=true explained=by_class explainer_start=0,1` | `outputs/explanations/pna/*_by-class[_start-1]/` |
+| The four example transactions, with ten random starts of GNNExplainer | `python run.py -m mode=explain model=pna feature_config=c2 later_days=true 'explained=[4577068,4567816,4983265,4700132]' 'explainer_start=range(0,10)'` | `outputs/explanations/pna/*_examples[_start-<n>]/` |
 
 ## Where to run
 
@@ -365,8 +366,9 @@ later days in its test graph (`later_days=true`).
 
 - The same rule picks the explained transactions in every split.
 - `explained=by_class` (a GNN) explains every laundering test transaction and as many random licit ones, each for its own
-  class. For LightGBM, `shap_by_class.npz` holds the SHAP values of every laundering test transaction and 10,000 random
-  licit ones.
+  class. For LightGBM, `shap_by_class.npz` holds the SHAP values of the same transactions.
+- `explained=[<edge ids>]` (a GNN) explains only the listed test transactions: with `explainer_start=range(0,10)` it gives
+  the ten runs behind the example pictures, which show the mean weight of each neighbour.
 - `explainer_start=<n>` changes only the random start of GNNExplainer's mask: the same transactions explained again, to
   see whether the weights are stable.
 - No explainer says which columns a GNN uses: PyTorch Geometric documents explanations for edges and node features, and
