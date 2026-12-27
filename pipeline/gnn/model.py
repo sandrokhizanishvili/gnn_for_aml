@@ -34,11 +34,11 @@ def check_recipe(r):
 
 
 def gin_mlp(hidden, layers, width):
-    '''The GIN node MLP: Linear -> BatchNorm -> ReLU -> Linear, width x hidden wide inside; one Linear when layers = 1.'''
+    '''The GIN node MLP: Linear -> ReLU -> Linear, width x hidden wide inside; one Linear when layers = 1.'''
     if layers == 1:
         return nn.Sequential(nn.Linear(hidden, hidden))
     inner = width * hidden
-    return nn.Sequential(nn.Linear(hidden, inner), nn.BatchNorm1d(inner), nn.ReLU(), nn.Linear(inner, hidden))
+    return nn.Sequential(nn.Linear(hidden, inner), nn.ReLU(), nn.Linear(inner, hidden))
 
 
 def make_conv(operator, hidden, mp_edge_dim, deg_hist=None, self_loops=True, local='gin', conv=None):
