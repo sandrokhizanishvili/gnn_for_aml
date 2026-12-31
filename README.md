@@ -427,8 +427,11 @@ python run.py dataset=elliptic model=gin feature_config=c5
 - Raw files: `txs_features.csv`, `txs_classes.csv`, `AddrTx_edgelist.csv`, `TxAddr_edgelist.csv`.
 - The preparation takes about 10 minutes on a laptop and writes the three graph files and `feature_meta.json` to
   `data/elliptic/`.
-- The modes tune, final and explain and `split=random_attempts` are not set up for Elliptic++ (tune and final expect a
-  label on every edge; the data have no laundering attempts or typologies).
+- The GNN search and the retrain of its winners run on Elliptic++ too: add `dataset=elliptic` to the commands of
+  "Search". The retrain trains on the labelled transactions of train and validation (row 5 below). The LightGBM and
+  MLP searches were not run on Elliptic++.
+- `mode=explain` and `split=random_attempts` are not set up for Elliptic++ (the data have no laundering attempts or
+  typologies).
 - LightGBM runs with fixed values (the HI-Small winner, 100 trees), scored and weighted per transaction like the GNNs.
 
 **Every experiment, five seeds, on Cineca** (140 jobs per line; `data/elliptic/` must hold the three graph files,

@@ -69,16 +69,20 @@ def set_node_encoding(graphs, node_encoding, data_dir):
 
 
 def make_trainval_graph(graphs):
-    '''The final-retrain training graph: the val snapshot with every edge labelled and evaluated.'''
+    '''The final-retrain training graph: the val snapshot with every labelled train and val edge evaluated.'''
     train, val = graphs['train'], graphs['val']
     n_train, n_all = train.edge_index.shape[1], val.edge_index.shape[1]
     assert torch.equal(val.edge_index[:, :n_train], train.edge_index), 'val snapshot must start with the train edges'
     y = val.y.clone()
     y[:n_train] = train.y   # the val snapshot holds the train labels as -1
-    assert bool(((y == 0) | (y == 1)).all()), 'every train+val edge must carry a 0/1 label'
+    labelled = y >= 0   # Elliptic++: a transaction without a label is a neighbour only, as in mode train
+    assert 'tx_id' in val or bool(labelled.all()), 'every train+val edge must carry a 0/1 label'
     print(f'train+val graph: edges={n_all:,} (train {n_train:,} + val {n_all - n_train:,}) laundering={int((y == 1).sum()):,}')
-    return Data(x=val.x, edge_index=val.edge_index, edge_attr=val.edge_attr, edge_time=val.edge_time, y=y,
-                eval_mask=torch.ones(n_all, dtype=torch.bool), num_nodes=val.num_nodes)
+    graph = Data(x=val.x, edge_index=val.edge_index, edge_attr=val.edge_attr, edge_time=val.edge_time, y=y,
+                 eval_mask=labelled, num_nodes=val.num_nodes)
+    if 'tx_id' in val:
+        graph.tx_id = val.tx_id
+    return graph
 
 
 def rewire(graphs):
