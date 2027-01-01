@@ -3,11 +3,12 @@
 Test scores of every finished experiment in this repository; their train and validation scores are in section 14.
 Data: IBM AML HI-Small, split in time 60 / 20 / 20 (sections 1 to 7 and 9 to 11), at random (sections 12 and 13) or
 by community (section 15); Elliptic++ in section 8. Section 17 has LightGBM on all four splits.
+Section 18 repeats the GNN grids of HI-Small with five seeds, section 19 has those of Elliptic++ with five seeds.
 
 How to read the tables:
 - Every score is in percent (61.3 means 0.613), on the test split unless the table says otherwise.
 - F1, precision and recall use the threshold chosen on validation. PR-AUC needs no threshold.
-- Every GNN run is one run with seed 42. Two runs of the same model can differ by about 2 points, so smaller
+- Every GNN run outside sections 18 and 19 is one run with seed 42. Two runs of the same model can differ by about 2 points, so smaller
   differences are not conclusive.
 - GNN runs use the fixed architecture (README, "Evaluation protocol"). The GNN search has not run yet.
 - Each number comes from the `results.json` of its run, in the folder named under the heading. Differences in the
@@ -318,7 +319,7 @@ Test PR-AUC:
   83.36); they are two separate runs.
 - Transformer and PNA c4: at the threshold chosen on validation (0.41 and 0.50) the test precision is 48.6 and 50.6,
   so F1 is 61.5 and 63.1.
-- One seed per run. How much two runs differ on this dataset has not been measured.
+- One seed per run. Section 19 has the same grid with five seeds.
 
 All four metrics:
 
@@ -1457,8 +1458,854 @@ Test PR-AUC against PNA on the same columns (seed 42; sections 11, 12, 13 and 15
 - 15 of the 20 runs keep all 1,000 trees, the cap, so more trees might score a little higher.
 - On the community split the train score is far above validation and test (section 14), as for the GNNs of section 15.
 
+## 18. Five seeds: the GNN grids, control runs, batch normalisation
+
+`outputs/five_seeds/train/<model>/<run>/seed-<42..46>/`, `outputs/five_seeds/batch_norm/`. The six grids of sections 2,
+9, 11, 12, 13 and 15 trained again with seeds 42 to 46: 840 runs, 819 on Leonardo and 21 on Kaggle (inductive: PNA c1
+seeds 42 and 46, c2, c3, c4 all seeds, c5 seeds 42 and 43; transductive: Transformer c5 seeds 42 and 43). All with the
+default settings (4 sampling processes, mixed precision). Mean ± standard deviation over the seeds. The seed changes
+the model, not the split, so the deviation does not cover the choice of the split. In a difference, "(4/5)" means that
+it is above zero in four of the five seeds, compared seed by seed.
+
+### Test PR-AUC
+
+Inductive (as section 2):
+
+| Config | Message passing | Classifier | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|---|---|
+| c1 | none | base | 33.5 ± 1.0 | 33.7 ± 0.4 | 33.6 ± 0.3 | 38.5 ± 1.1 |
+| c2 | base | base | 42.9 ± 2.0 | 38.7 ± 0.8 | 53.5 ± 0.6 | 56.9 ± 0.7 |
+| c3 | none | base + GFP | 42.9 ± 0.6 | 41.6 ± 0.5 | 41.1 ± 0.2 | 44.2 ± 1.6 |
+| c4 | base + GFP | base + GFP | 48.0 ± 1.5 | 45.3 ± 0.4 | 57.8 ± 0.6 | 56.9 ± 1.3 |
+| c5 | base | base + GFP | 47.2 ± 1.7 | 45.2 ± 0.6 | 55.7 ± 0.5 | 57.7 ± 1.0 |
+| c6 | base | GFP | 40.2 ± 1.4 | 31.3 ± 0.8 | 50.6 ± 0.9 | 54.4 ± 0.5 |
+| c7 | none | GFP | 19.7 ± 1.2 | 12.4 ± 0.9 | 13.3 ± 0.6 | 30.2 ± 0.3 |
+
+Transductive (as section 9):
+
+| Config | Message passing | Classifier | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|---|---|
+| c1 | none | base | 39.4 ± 0.4 | 34.1 ± 0.3 | 34.0 ± 0.3 | 39.4 ± 1.9 |
+| c2 | base | base | 47.5 ± 1.0 | 40.2 ± 0.4 | 53.6 ± 1.0 | 56.3 ± 0.8 |
+| c3 | none | base + GFP | 45.6 ± 0.4 | 41.7 ± 0.6 | 41.2 ± 0.2 | 44.9 ± 0.2 |
+| c4 | base + GFP | base + GFP | 51.7 ± 1.3 | 46.5 ± 0.3 | 56.0 ± 0.6 | 56.7 ± 0.8 |
+| c5 | base | base + GFP | 51.5 ± 0.7 | 45.7 ± 0.4 | 56.4 ± 0.5 | 57.4 ± 1.0 |
+| c6 | base | GFP | 44.3 ± 0.7 | 32.8 ± 0.3 | 51.4 ± 0.3 | 54.5 ± 0.7 |
+| c7 | none | GFP | 24.6 ± 0.4 | 13.3 ± 0.6 | 13.7 ± 0.6 | 29.1 ± 0.4 |
+
+Transductive with the later days (as section 11):
+
+| Config | Message passing | Classifier | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|---|---|
+| c1 | none | base | 39.4 ± 0.5 | 34.6 ± 0.4 | 34.7 ± 0.3 | 40.4 ± 1.5 |
+| c2 | base | base | 50.9 ± 1.0 | 41.1 ± 0.8 | 55.6 ± 1.1 | 57.4 ± 0.5 |
+| c3 | none | base + GFP | 45.4 ± 0.2 | 41.8 ± 0.4 | 41.3 ± 0.3 | 45.8 ± 1.5 |
+| c4 | base + GFP | base + GFP | 53.7 ± 0.9 | 47.1 ± 0.2 | 56.8 ± 0.8 | 58.0 ± 0.4 |
+| c5 | base | base + GFP | 53.7 ± 0.9 | 46.1 ± 0.6 | 57.9 ± 0.3 | 59.0 ± 0.4 |
+| c6 | base | GFP | 47.1 ± 0.8 | 34.2 ± 0.3 | 52.4 ± 0.7 | 56.0 ± 0.5 |
+| c7 | none | GFP | 24.5 ± 0.5 | 13.6 ± 0.9 | 14.7 ± 0.5 | 30.2 ± 1.1 |
+
+Random split of the transactions (as section 12):
+
+| Config | Message passing | Classifier | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|---|---|
+| c1 | none | base | 41.2 ± 0.3 | 35.3 ± 0.4 | 34.6 ± 0.3 | 43.3 ± 0.7 |
+| c2 | base | base | 54.2 ± 0.1 | 44.0 ± 0.3 | 56.0 ± 0.3 | 58.5 ± 0.5 |
+| c3 | none | base + GFP | 48.2 ± 0.3 | 42.7 ± 0.6 | 42.5 ± 0.2 | 49.3 ± 0.8 |
+| c4 | base + GFP | base + GFP | 56.9 ± 0.2 | 49.6 ± 0.4 | 57.7 ± 0.4 | 59.4 ± 0.3 |
+| c5 | base | base + GFP | 55.8 ± 0.2 | 48.4 ± 0.5 | 56.8 ± 0.5 | 59.2 ± 0.1 |
+| c6 | base | GFP | 48.3 ± 0.3 | 34.7 ± 0.6 | 51.4 ± 0.4 | 56.2 ± 0.6 |
+| c7 | none | GFP | 25.5 ± 0.2 | 17.1 ± 0.9 | 18.0 ± 0.3 | 30.2 ± 0.3 |
+
+Random split of the laundering attempts (as section 13):
+
+| Config | Message passing | Classifier | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|---|---|
+| c1 | none | base | 40.7 ± 0.6 | 34.8 ± 0.5 | 33.8 ± 0.3 | 43.9 ± 1.5 |
+| c2 | base | base | 54.5 ± 0.4 | 43.3 ± 0.4 | 57.2 ± 0.7 | 60.2 ± 0.4 |
+| c3 | none | base + GFP | 48.5 ± 0.2 | 43.9 ± 0.7 | 43.7 ± 0.2 | 50.0 ± 1.2 |
+| c4 | base + GFP | base + GFP | 56.4 ± 0.6 | 50.5 ± 0.6 | 59.9 ± 0.6 | 60.3 ± 0.5 |
+| c5 | base | base + GFP | 56.4 ± 0.5 | 48.9 ± 0.6 | 58.5 ± 0.4 | 60.7 ± 0.5 |
+| c6 | base | GFP | 51.1 ± 0.6 | 38.3 ± 0.9 | 54.1 ± 0.3 | 59.4 ± 0.3 |
+| c7 | none | GFP | 26.7 ± 0.5 | 20.0 ± 0.8 | 21.0 ± 0.3 | 32.5 ± 0.9 |
+
+Split by community (as section 15):
+
+| Config | Message passing | Classifier | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|---|---|
+| c1 | none | base | 36.5 ± 0.6 | 33.0 ± 0.5 | 32.6 ± 0.5 | 40.4 ± 0.9 |
+| c2 | base | base | 47.1 ± 0.3 | 39.5 ± 0.4 | 50.4 ± 0.8 | 54.1 ± 0.7 |
+| c3 | none | base + GFP | 42.3 ± 0.5 | 38.1 ± 0.6 | 37.9 ± 0.4 | 45.2 ± 0.5 |
+| c4 | base + GFP | base + GFP | 49.9 ± 0.6 | 43.3 ± 0.4 | 52.3 ± 0.3 | 54.1 ± 0.6 |
+| c5 | base | base + GFP | 48.6 ± 0.3 | 42.6 ± 0.6 | 51.3 ± 0.2 | 55.1 ± 0.2 |
+| c6 | base | GFP | 40.7 ± 0.7 | 28.5 ± 0.3 | 45.9 ± 0.8 | 53.0 ± 0.2 |
+| c7 | none | GFP | 18.6 ± 0.3 | 10.1 ± 0.7 | 10.7 ± 0.7 | 25.4 ± 0.9 |
+
+### What the GFP features add
+
+c4 against c2 (GFP in message passing and at the classifier):
+
+| Setting | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|
+| Inductive | +5.1 (5/5) | +6.6 (5/5) | +4.3 (5/5) | +0.0 (3/5) |
+| Transductive | +4.2 (5/5) | +6.3 (5/5) | +2.4 (5/5) | +0.4 (4/5) |
+| + later days | +2.8 (5/5) | +5.9 (5/5) | +1.2 (4/5) | +0.6 (4/5) |
+| Random transactions | +2.6 (5/5) | +5.7 (5/5) | +1.7 (5/5) | +1.0 (5/5) |
+| Random attempts | +1.9 (5/5) | +7.2 (5/5) | +2.7 (5/5) | +0.0 (4/5) |
+| Communities | +2.9 (5/5) | +3.8 (5/5) | +1.9 (5/5) | +0.0 (1/5) |
+
+c5 against c2 (GFP at the classifier only):
+
+| Setting | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|
+| Inductive | +4.3 (5/5) | +6.4 (5/5) | +2.2 (5/5) | +0.8 (4/5) |
+| Transductive | +4.0 (5/5) | +5.5 (5/5) | +2.8 (5/5) | +1.1 (4/5) |
+| + later days | +2.8 (5/5) | +5.0 (5/5) | +2.2 (5/5) | +1.5 (5/5) |
+| Random transactions | +1.6 (5/5) | +4.5 (5/5) | +0.8 (5/5) | +0.8 (5/5) |
+| Random attempts | +1.8 (5/5) | +5.6 (5/5) | +1.3 (5/5) | +0.5 (3/5) |
+| Communities | +1.5 (5/5) | +3.2 (5/5) | +0.9 (4/5) | +1.0 (5/5) |
+
+c3 against c1 (GFP at the classifier, no edge features in message passing; messages are still passed along the edges):
+
+| Setting | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|
+| Inductive | +9.4 (5/5) | +7.9 (5/5) | +7.5 (5/5) | +5.6 (5/5) |
+| Transductive | +6.2 (5/5) | +7.6 (5/5) | +7.2 (5/5) | +5.5 (5/5) |
+| + later days | +6.0 (5/5) | +7.1 (5/5) | +6.6 (5/5) | +5.4 (5/5) |
+| Random transactions | +7.0 (5/5) | +7.4 (5/5) | +7.9 (5/5) | +6.1 (5/5) |
+| Random attempts | +7.8 (5/5) | +9.1 (5/5) | +9.9 (5/5) | +6.1 (5/5) |
+| Communities | +5.7 (5/5) | +5.1 (5/5) | +5.3 (5/5) | +4.8 (5/5) |
+
+- With message passing, GFP raises the mean of GIN, GATv2 and the Transformer in every setting, GATv2 most. PNA gains
+  0.0 to 1.0 points on c4 and 0.5 to 1.5 on c5: little or nothing.
+- When the messages carry no edge features (c1, c3), GFP at the classifier helps every operator, PNA too (4.8 to 6.1
+  points). Once the messages carry the transaction features (c2, c4, c5), PNA gains little. This suggests that PNA can
+  learn most of what GFP adds from the transaction features of the neighbours.
+- c4 is not clearly the best configuration: in the inductive grid c4 and c5 are level for GIN and GATv2, and PNA scores
+  highest on c5. Section 2 found c4 best for every operator with one seed.
+
+### PNA against the Transformer
+
+PNA minus Transformer, test PR-AUC:
+
+| Setting | c2 | c4 | c5 |
+|---|---|---|---|
+| Inductive | +3.4 (5/5) | −0.9 (0/5) | +2.0 (5/5) |
+| Transductive | +2.8 (5/5) | +0.7 (3/5) | +1.0 (4/5) |
+| + later days | +1.8 (5/5) | +1.2 (4/5) | +1.1 (5/5) |
+| Random transactions | +2.5 (5/5) | +1.7 (5/5) | +2.5 (5/5) |
+| Random attempts | +3.0 (5/5) | +0.4 (4/5) | +2.2 (5/5) |
+| Communities | +3.7 (5/5) | +1.8 (5/5) | +3.8 (5/5) |
+
+- Without GFP (c2) PNA is ahead in every setting and every seed. With GFP on c4 the lead shrinks everywhere, and in the
+  inductive grid the Transformer is slightly ahead. The best inductive scores of the two are level (PNA c5, Transformer c4).
+- Over the 42 cells of the six tables, PNA has the highest mean in 39. The exceptions: the Transformer on c4 in the
+  inductive grid, and in the transductive grid GIN on c3 (0.7 higher) and on c1 (level with PNA).
+
+### The settings
+
+Mean change over c1 to c7, test PR-AUC. The first two rows score the same test transactions; the others have other test
+sets with other shares of laundering, so they are not like for like (sections 12, 13, 15).
+
+| Change | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|
+| Transductive against inductive | +4.3 | +0.9 | +0.1 | −0.1 |
+| + later days against transductive | +1.4 | +0.6 | +1.0 | +1.2 |
+| Random transactions against later days | +2.2 | +1.9 | +0.5 | +1.3 |
+| Random attempts against later days | +2.8 | +3.0 | +2.1 | +2.9 |
+| Communities against later days | −4.4 | −3.4 | −4.6 | −2.8 |
+
+- The transductive setting helps GIN only. The one-seed drop of PNA in section 9 is not confirmed.
+- The later days add about 1 point for every operator.
+- The community split lowers every operator, as in section 15. Its train PR-AUC is 9 to 13 points above the test one.
+
+### Control runs
+
+Transductive, c2 (`random_rewiring`, `edge_feature_noise`, `node_feature_noise`; README, "Random rewiring and feature
+noise"). Test PR-AUC, change against the normal run in brackets:
+
+| Run | PNA | GIN |
+|---|---|---|
+| Normal | 56.3 ± 0.8 | 47.5 ± 1.0 |
+| Random rewiring | 47.3 ± 1.0 (−9.0) | 42.7 ± 0.7 (−4.8) |
+| Edge feature noise | 8.0 ± 1.0 (−48.3) | 4.1 ± 0.4 (−43.4) |
+| Account feature noise | 54.2 ± 1.0 (−2.1) | 44.2 ± 1.2 (−3.4) |
+
+- The transaction features carry most of the signal. The real connections add to it, more for PNA than for GIN.
+- The account types matter little, but the small drop appears in every seed of both operators.
+- Without the transaction features the scores stay far above the laundering share of the test set (0.113%).
+
+### Batch normalisation
+
+`hyperparameters.norm=batch` (after each message-passing layer), inductive. GIN already has one batch normalisation
+inside its MLP, so these GIN runs have two. Test PR-AUC:
+
+| Operator | Config | Without | With | Change |
+|---|---|---|---|---|
+| GIN | c2 | 42.9 ± 2.0 | 42.3 ± 1.3 | −0.6 (2/5) |
+| GIN | c4 | 48.0 ± 1.5 | 48.0 ± 1.5 | +0.0 (2/5) |
+| GATv2 | c2 | 38.7 ± 0.8 | 40.2 ± 1.2 | +1.5 (4/5) |
+| GATv2 | c4 | 45.3 ± 0.4 | 46.0 ± 0.5 | +0.6 (5/5) |
+| Transformer | c2 | 53.5 ± 0.6 | 54.9 ± 0.6 | +1.4 (5/5) |
+| Transformer | c4 | 57.8 ± 0.6 | 56.8 ± 0.7 | −1.1 (1/5) |
+| PNA | c2 | 56.9 ± 0.7 | 54.7 ± 0.7 | −2.2 (0/5) |
+| PNA | c4 | 56.9 ± 1.3 | 56.5 ± 0.5 | −0.4 (1/5) |
+
+- No common direction: GATv2 gains 0.6 to 1.5 points, PNA loses 2.2 on c2, GIN does not change, the Transformer gains on
+  c2 and loses on c4. The fixed architecture has none.
+
+### Later days in the test graph
+
+`outputs/five_seeds/rescore/<model>/<run>/seed-<42..46>/`. The trained inductive models score the test set again with
+the later days as neighbours, as in section 10: 140 runs, 121 on Leonardo and 19 on Kaggle (the PNA models trained on
+Kaggle). Scored without the later days, every model repeats its saved test PR-AUC within 0.1 points. Test PR-AUC with
+the later days; in brackets the mean change against without, and in how many seeds it is above zero:
+
+| Config | Message passing | Classifier | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|---|---|
+| c1 | none | base | 34.1 ± 1.2 (+0.6, 5/5) | 34.2 ± 0.4 (+0.5, 5/5) | 34.3 ± 0.4 (+0.6, 5/5) | 40.8 ± 1.1 (+2.2, 5/5) |
+| c2 | base | base | 47.0 ± 1.4 (+4.1, 5/5) | 39.6 ± 0.9 (+0.9, 5/5) | 55.5 ± 0.5 (+2.0, 5/5) | 58.3 ± 0.9 (+1.5, 5/5) |
+| c3 | none | base + GFP | 42.5 ± 0.6 (−0.4, 0/5) | 41.7 ± 0.5 (+0.1, 5/5) | 41.3 ± 0.2 (+0.2, 5/5) | 44.6 ± 2.1 (+0.4, 4/5) |
+| c4 | base + GFP | base + GFP | 50.5 ± 1.7 (+2.5, 5/5) | 45.6 ± 0.3 (+0.3, 5/5) | 58.8 ± 0.6 (+1.0, 5/5) | 57.9 ± 1.1 (+1.0, 5/5) |
+| c5 | base | base + GFP | 50.0 ± 1.3 (+2.8, 5/5) | 45.5 ± 0.7 (+0.3, 5/5) | 57.2 ± 0.5 (+1.5, 5/5) | 58.9 ± 0.9 (+1.2, 5/5) |
+| c6 | base | GFP | 43.0 ± 1.2 (+2.9, 5/5) | 32.3 ± 0.8 (+1.0, 5/5) | 51.1 ± 0.8 (+0.5, 5/5) | 55.3 ± 0.5 (+1.0, 5/5) |
+| c7 | none | GFP | 20.3 ± 1.1 (+0.7, 5/5) | 12.7 ± 0.9 (+0.3, 5/5) | 13.8 ± 0.6 (+0.5, 5/5) | 32.8 ± 0.4 (+2.6, 5/5) |
+
+- The later days raise the mean in 27 of 28 cells, as in section 10. Mean change over c1 to c7: GIN +1.9, GATv2 +0.5,
+  Transformer +0.9, PNA +1.4. GIN c3 falls a little in every seed.
+- GIN gains most when the messages carry the transaction features (c2, c4, c5, c6: +2.5 to +4.1), PNA when they carry
+  none (c1, c7).
+
+### First and last transaction of a laundering attempt
+
+`D:/gnn_for_aml_outputs/first_last_five_seeds_exact/` (Kaggle `first-last-five-seeds`). The trained c2 models score
+validation and test again. Attempts of two or more transactions, ordered by time over the whole attempt. The PR-AUC of a
+group compares its transactions with all licit transactions of the same sets; the other laundering transactions are left
+out. Each cell: first / last transaction.
+
+Validation and test together. "Inductive, later days at test" = the inductive models; only the test graph gets the later days,
+validation is scored on its own graph and never sees the test period:
+
+| Setting | GIN | GATv2 | Transformer | PNA | Transactions |
+|---|---|---|---|---|---|
+| Inductive | 24.2 ± 1.0 / 42.1 ± 1.1 | 25.1 ± 1.2 / 30.0 ± 1.5 | 37.8 ± 2.3 / 55.8 ± 1.3 | 51.2 ± 3.6 / 61.9 ± 3.0 | 142 / 135 |
+| Inductive, later days at test | 34.2 ± 1.4 / 42.4 ± 1.3 | 29.2 ± 1.3 / 29.9 ± 1.4 | 46.3 ± 2.1 / 55.3 ± 1.3 | 56.1 ± 3.4 / 61.3 ± 3.0 | 142 / 135 |
+| Transductive | 30.8 ± 2.5 / 46.6 ± 3.0 | 26.5 ± 1.4 / 31.3 ± 1.5 | 41.8 ± 4.9 / 56.1 ± 5.5 | 51.7 ± 3.8 / 59.5 ± 2.3 | 142 / 135 |
+| + later days | 40.2 ± 1.7 / 45.9 ± 2.0 | 29.9 ± 1.2 / 32.2 ± 1.6 | 50.9 ± 2.7 / 53.7 ± 4.0 | 57.1 ± 2.9 / 58.6 ± 1.8 | 142 / 135 |
+| Random transactions | 49.4 ± 1.4 / 44.8 ± 1.7 | 28.4 ± 1.3 / 24.3 ± 1.2 | 56.6 ± 4.3 / 49.6 ± 4.2 | 67.5 ± 1.9 / 65.1 ± 1.4 | 120 / 90 |
+| Random attempts | 44.2 ± 2.9 / 46.5 ± 3.6 | 29.0 ± 0.7 / 21.8 ± 0.9 | 54.1 ± 5.2 / 55.0 ± 6.7 | 63.4 ± 2.1 / 69.3 ± 2.8 | 135 / 89 |
+| Communities | 33.9 ± 0.5 / 34.3 ± 1.5 | 37.8 ± 1.1 / 29.4 ± 2.7 | 47.3 ± 4.3 / 53.8 ± 4.1 | 58.3 ± 2.7 / 63.3 ± 2.8 | 97 / 60 |
+
+Test only:
+
+| Setting | GIN | GATv2 | Transformer | PNA | Transactions |
+|---|---|---|---|---|---|
+| Inductive | 21.8 ± 2.3 / 37.2 ± 2.1 | 26.8 ± 1.6 / 24.8 ± 1.4 | 46.0 ± 2.7 / 53.0 ± 2.6 | 50.7 ± 3.0 / 55.2 ± 3.0 | 73 / 68 |
+| Transductive | 31.2 ± 1.9 / 43.9 ± 3.1 | 26.5 ± 1.1 / 25.7 ± 1.6 | 46.7 ± 5.4 / 53.3 ± 6.2 | 51.7 ± 3.8 / 53.4 ± 1.3 | 73 / 68 |
+| + later days | 45.4 ± 1.4 / 42.1 ± 1.4 | 33.1 ± 1.2 / 26.9 ± 1.3 | 59.7 ± 3.7 / 48.9 ± 3.8 | 60.4 ± 3.2 / 51.7 ± 1.1 | 73 / 68 |
+| Random transactions | 57.6 ± 1.4 / 51.3 ± 1.7 | 33.5 ± 1.2 / 34.4 ± 0.3 | 62.0 ± 4.2 / 48.0 ± 4.4 | 69.9 ± 1.9 / 66.5 ± 1.2 | 74 / 42 |
+| Random attempts | 42.0 ± 2.0 / 47.9 ± 2.3 | 27.3 ± 1.0 / 23.8 ± 2.9 | 49.3 ± 6.2 / 52.9 ± 8.6 | 61.2 ± 3.6 / 71.2 ± 4.8 | 71 / 44 |
+| Communities | 32.9 ± 0.7 / 43.2 ± 1.2 | 36.1 ± 2.3 / 47.6 ± 5.0 | 45.8 ± 1.8 / 61.2 ± 2.9 | 56.3 ± 2.7 / 71.9 ± 3.1 | 42 / 27 |
+| Inductive, later days at test | 40.1 ± 2.7 / 38.1 ± 2.1 | 33.7 ± 2.2 / 24.7 ± 1.4 | 60.2 ± 2.0 / 51.8 ± 2.5 | 60.1 ± 3.2 / 54.3 ± 2.7 | 73 / 68 |
+
+- Inductive and transductive, validation and test together: the last transaction scores higher than the first for every
+  operator in every seed. On the test set alone this does not hold for GATv2, and in the transductive setting it is not
+  clear for PNA.
+- The later days raise the first transaction for every operator. On validation and test together the
+  difference becomes smaller, and the last one stays ahead on average. On the test set alone the first one is ahead for
+  every operator, in the transductive setting in every seed.
+- The three splits have other transactions in their sets, so they are not like for like with the rows above them.
+- Validation chose the best epoch and the threshold, so its scores can be slightly high. The deviation covers the seed
+  only, not the small number of transactions.
+
+**Same attempts only.** 88 of the 135 last transactions belong to attempts that started in the train period. 47 attempts
+(2 to 22 transactions, median 4) have their first and their last transaction in validation or test. Each cell: first /
+last transaction of these 47. PR-AUC:
+
+| Setting | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|
+| Inductive | 14.4 ± 1.2 / 18.2 ± 1.0 | 9.9 ± 1.8 / 17.7 ± 1.6 | 19.7 ± 2.7 / 28.8 ± 1.6 | 33.7 ± 5.4 / 40.4 ± 4.4 |
+| Inductive, later days at test | 14.7 ± 1.2 / 19.8 ± 1.0 | 9.8 ± 1.8 / 17.7 ± 1.6 | 19.1 ± 2.6 / 28.5 ± 1.8 | 32.7 ± 5.3 / 39.9 ± 4.4 |
+| Transductive | 17.4 ± 3.0 / 22.2 ± 3.9 | 9.2 ± 1.3 / 17.0 ± 0.3 | 22.1 ± 3.9 / 31.3 ± 6.1 | 30.9 ± 1.9 / 37.5 ± 2.7 |
+| + later days | 17.9 ± 0.9 / 23.3 ± 2.1 | 9.2 ± 1.4 / 18.4 ± 1.1 | 21.4 ± 1.9 / 30.3 ± 2.9 | 29.4 ± 2.0 / 38.0 ± 2.3 |
+
+Mean model score (0 = licit, 100 = laundering; each model has its own scale):
+
+| Setting | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|
+| Inductive | 64.9 ± 2.8 / 72.3 ± 3.6 | 40.0 ± 1.0 / 44.9 ± 1.2 | 66.2 ± 3.1 / 75.8 ± 2.1 | 76.3 ± 2.0 / 87.0 ± 2.5 |
+| Inductive, later days at test | 65.9 ± 2.6 / 74.5 ± 3.2 | 40.0 ± 1.0 / 45.1 ± 1.3 | 66.3 ± 3.1 / 76.8 ± 1.8 | 76.1 ± 1.9 / 86.8 ± 2.4 |
+| Transductive | 67.2 ± 2.4 / 75.2 ± 2.9 | 41.4 ± 2.4 / 46.4 ± 1.7 | 68.2 ± 2.5 / 78.0 ± 3.0 | 75.8 ± 2.0 / 83.6 ± 3.2 |
+| + later days | 70.3 ± 2.9 / 78.9 ± 1.5 | 41.5 ± 3.4 / 48.4 ± 3.3 | 71.1 ± 1.6 / 80.6 ± 2.0 | 75.1 ± 1.8 / 82.7 ± 2.3 |
+
+- The last transaction has the higher PR-AUC and the higher mean score for every operator, in every setting and every seed.
+- The evidence is weak: within an attempt the last transaction scores higher in 22 to 29 of the 47, and when the attempts
+  are resampled the difference of the mean scores can reach zero in almost every cell.
+- The later days change little here, because these attempts end before the cutoff.
+
+**What a transaction sees of its attempt.** Messages go from sender to receiver only, so an account gets information from
+its incoming transactions; a payment that leaves the receiver afterwards is not seen, even when it is in the graph. Share
+of the first / last transactions (142 / 135) with at least one other transaction of their attempt within the two layers:
+
+| Setting | First | Last |
+|---|---|---|
+| Inductive | 24% | 80% |
+| Inductive, later days at test | 37% | 80% |
+| Transductive | 35% | 80% |
+| + later days | 51% | 80% |
+
+- The PR-AUC of the first transaction rises with this share, that of the last one changes less. This is a likely
+  reason for the difference, not a proof. A run with messages in both directions (`reverse_mp`) would test it.
+
+### F1, precision and recall
+
+The threshold is chosen on validation, per run.
+
+Inductive (as section 2):
+
+| Config | Operator | F1 | Precision | Recall |
+|---|---|---|---|---|
+| c1 | GIN | 38.1 ± 1.1 | 47.4 ± 6.8 | 32.4 ± 2.6 |
+| c1 | GATv2 | 40.2 ± 0.8 | 55.1 ± 3.1 | 31.7 ± 1.4 |
+| c1 | Transformer | 39.4 ± 0.8 | 55.3 ± 6.9 | 31.0 ± 2.0 |
+| c1 | PNA | 43.2 ± 1.7 | 52.0 ± 6.4 | 37.2 ± 1.1 |
+| c2 | GIN | 47.9 ± 1.9 | 66.8 ± 4.4 | 37.6 ± 2.8 |
+| c2 | GATv2 | 42.0 ± 0.9 | 53.1 ± 4.3 | 34.8 ± 1.2 |
+| c2 | Transformer | 57.9 ± 0.7 | 80.5 ± 0.6 | 45.2 ± 0.7 |
+| c2 | PNA | 60.9 ± 0.6 | 79.1 ± 3.2 | 49.6 ± 0.6 |
+| c3 | GIN | 46.6 ± 0.5 | 61.5 ± 4.0 | 37.6 ± 1.2 |
+| c3 | GATv2 | 46.4 ± 0.8 | 57.9 ± 5.0 | 38.8 ± 1.3 |
+| c3 | Transformer | 45.4 ± 0.7 | 56.6 ± 3.8 | 38.0 ± 0.9 |
+| c3 | PNA | 47.5 ± 1.8 | 59.6 ± 3.6 | 39.5 ± 1.1 |
+| c4 | GIN | 52.2 ± 1.3 | 79.8 ± 4.1 | 38.8 ± 1.6 |
+| c4 | GATv2 | 49.2 ± 0.6 | 64.3 ± 3.3 | 40.0 ± 1.3 |
+| c4 | Transformer | 60.7 ± 1.0 | 80.0 ± 3.6 | 49.0 ± 1.1 |
+| c4 | PNA | 60.3 ± 1.2 | 80.2 ± 6.7 | 48.6 ± 2.6 |
+| c5 | GIN | 51.4 ± 2.4 | 70.4 ± 8.0 | 40.7 ± 1.1 |
+| c5 | GATv2 | 49.6 ± 0.6 | 65.7 ± 6.1 | 40.1 ± 2.0 |
+| c5 | Transformer | 59.2 ± 0.9 | 75.4 ± 4.2 | 48.8 ± 0.6 |
+| c5 | PNA | 61.2 ± 0.3 | 78.5 ± 3.8 | 50.3 ± 1.6 |
+| c6 | GIN | 45.1 ± 0.9 | 54.7 ± 1.9 | 38.4 ± 1.3 |
+| c6 | GATv2 | 38.5 ± 0.8 | 43.3 ± 2.9 | 34.8 ± 1.3 |
+| c6 | Transformer | 53.9 ± 0.8 | 67.2 ± 4.2 | 45.1 ± 2.0 |
+| c6 | PNA | 57.6 ± 0.5 | 73.1 ± 2.3 | 47.6 ± 0.9 |
+| c7 | GIN | 25.7 ± 1.0 | 26.5 ± 2.3 | 25.0 ± 0.8 |
+| c7 | GATv2 | 19.9 ± 1.7 | 18.1 ± 3.2 | 22.4 ± 1.2 |
+| c7 | Transformer | 21.1 ± 0.6 | 20.7 ± 1.4 | 21.7 ± 1.8 |
+| c7 | PNA | 34.8 ± 0.7 | 36.6 ± 2.0 | 33.3 ± 1.1 |
+
+Transductive (as section 9):
+
+| Config | Operator | F1 | Precision | Recall |
+|---|---|---|---|---|
+| c1 | GIN | 44.4 ± 0.6 | 58.9 ± 5.0 | 35.7 ± 1.1 |
+| c1 | GATv2 | 40.4 ± 0.5 | 53.7 ± 4.6 | 32.6 ± 1.5 |
+| c1 | Transformer | 39.8 ± 0.5 | 53.8 ± 4.7 | 31.7 ± 1.2 |
+| c1 | PNA | 43.2 ± 1.8 | 52.7 ± 5.6 | 36.9 ± 2.5 |
+| c2 | GIN | 52.4 ± 1.0 | 76.1 ± 4.6 | 40.1 ± 1.1 |
+| c2 | GATv2 | 43.2 ± 0.5 | 52.4 ± 4.7 | 37.0 ± 1.8 |
+| c2 | Transformer | 57.4 ± 0.8 | 80.5 ± 2.8 | 44.7 ± 1.3 |
+| c2 | PNA | 60.5 ± 0.6 | 83.1 ± 4.1 | 47.6 ± 1.0 |
+| c3 | GIN | 48.6 ± 0.7 | 61.4 ± 3.5 | 40.3 ± 0.7 |
+| c3 | GATv2 | 46.3 ± 0.9 | 56.8 ± 4.4 | 39.2 ± 1.4 |
+| c3 | Transformer | 45.7 ± 0.4 | 56.6 ± 2.0 | 38.3 ± 0.8 |
+| c3 | PNA | 47.0 ± 0.6 | 57.3 ± 4.0 | 39.9 ± 1.2 |
+| c4 | GIN | 54.1 ± 1.6 | 70.6 ± 4.8 | 43.9 ± 1.1 |
+| c4 | GATv2 | 50.5 ± 1.1 | 68.7 ± 6.2 | 40.0 ± 0.8 |
+| c4 | Transformer | 59.1 ± 0.5 | 78.4 ± 4.7 | 47.6 ± 1.6 |
+| c4 | PNA | 60.2 ± 1.3 | 78.8 ± 3.4 | 48.7 ± 0.4 |
+| c5 | GIN | 55.4 ± 0.9 | 77.8 ± 3.4 | 43.1 ± 1.4 |
+| c5 | GATv2 | 49.8 ± 0.4 | 66.5 ± 2.0 | 39.8 ± 1.0 |
+| c5 | Transformer | 59.3 ± 0.9 | 76.7 ± 4.8 | 48.4 ± 1.0 |
+| c5 | PNA | 60.9 ± 1.1 | 80.6 ± 3.7 | 48.9 ± 0.4 |
+| c6 | GIN | 48.1 ± 0.8 | 58.0 ± 2.6 | 41.1 ± 1.1 |
+| c6 | GATv2 | 39.0 ± 0.5 | 42.5 ± 1.6 | 36.1 ± 0.5 |
+| c6 | Transformer | 54.9 ± 0.7 | 69.8 ± 3.0 | 45.2 ± 0.5 |
+| c6 | PNA | 56.4 ± 0.9 | 70.3 ± 4.6 | 47.3 ± 1.1 |
+| c7 | GIN | 28.4 ± 1.4 | 27.2 ± 3.9 | 30.2 ± 1.7 |
+| c7 | GATv2 | 21.1 ± 1.2 | 20.3 ± 2.8 | 22.3 ± 1.2 |
+| c7 | Transformer | 20.9 ± 0.8 | 18.9 ± 1.7 | 23.4 ± 1.0 |
+| c7 | PNA | 34.0 ± 0.5 | 38.9 ± 1.3 | 30.1 ± 0.8 |
+
+Transductive with the later days (as section 11):
+
+| Config | Operator | F1 | Precision | Recall |
+|---|---|---|---|---|
+| c1 | GIN | 44.7 ± 0.6 | 60.1 ± 3.2 | 35.6 ± 0.5 |
+| c1 | GATv2 | 40.7 ± 0.8 | 53.0 ± 3.5 | 33.1 ± 1.4 |
+| c1 | Transformer | 39.8 ± 1.8 | 54.5 ± 10.4 | 32.2 ± 2.7 |
+| c1 | PNA | 45.1 ± 2.4 | 57.5 ± 4.0 | 37.0 ± 1.7 |
+| c2 | GIN | 55.3 ± 0.8 | 75.5 ± 6.1 | 43.9 ± 1.5 |
+| c2 | GATv2 | 44.0 ± 1.5 | 53.3 ± 7.3 | 38.0 ± 2.2 |
+| c2 | Transformer | 59.8 ± 1.1 | 80.5 ± 1.8 | 47.6 ± 1.1 |
+| c2 | PNA | 61.3 ± 0.9 | 81.9 ± 3.0 | 49.0 ± 0.6 |
+| c3 | GIN | 48.7 ± 0.3 | 62.0 ± 1.5 | 40.1 ± 0.3 |
+| c3 | GATv2 | 46.4 ± 0.7 | 58.2 ± 4.2 | 38.7 ± 1.2 |
+| c3 | Transformer | 45.6 ± 0.8 | 58.6 ± 5.7 | 37.6 ± 1.4 |
+| c3 | PNA | 48.3 ± 1.9 | 60.3 ± 3.4 | 40.3 ± 1.3 |
+| c4 | GIN | 57.2 ± 1.1 | 79.2 ± 3.4 | 44.8 ± 1.3 |
+| c4 | GATv2 | 50.6 ± 1.2 | 63.1 ± 6.5 | 42.4 ± 1.3 |
+| c4 | Transformer | 60.5 ± 1.1 | 80.5 ± 5.0 | 48.6 ± 1.2 |
+| c4 | PNA | 61.4 ± 0.2 | 81.7 ± 2.4 | 49.2 ± 0.7 |
+| c5 | GIN | 57.6 ± 1.4 | 74.6 ± 4.5 | 46.9 ± 1.2 |
+| c5 | GATv2 | 50.5 ± 0.7 | 65.6 ± 2.0 | 41.1 ± 1.2 |
+| c5 | Transformer | 60.9 ± 0.6 | 78.9 ± 4.4 | 49.7 ± 1.0 |
+| c5 | PNA | 62.1 ± 0.7 | 83.0 ± 2.5 | 49.6 ± 1.3 |
+| c6 | GIN | 50.5 ± 2.2 | 60.7 ± 7.8 | 43.5 ± 1.1 |
+| c6 | GATv2 | 39.3 ± 0.8 | 41.1 ± 1.9 | 37.7 ± 1.4 |
+| c6 | Transformer | 55.7 ± 0.9 | 69.9 ± 4.3 | 46.4 ± 1.3 |
+| c6 | PNA | 58.7 ± 1.0 | 72.7 ± 3.5 | 49.2 ± 0.7 |
+| c7 | GIN | 28.5 ± 0.9 | 29.1 ± 2.0 | 27.9 ± 0.8 |
+| c7 | GATv2 | 20.7 ± 1.2 | 20.0 ± 3.8 | 22.2 ± 2.2 |
+| c7 | Transformer | 21.1 ± 1.2 | 18.8 ± 2.8 | 24.5 ± 1.3 |
+| c7 | PNA | 34.6 ± 1.3 | 38.3 ± 5.8 | 31.9 ± 1.8 |
+
+Random split of the transactions (as section 12):
+
+| Config | Operator | F1 | Precision | Recall |
+|---|---|---|---|---|
+| c1 | GIN | 48.7 ± 0.4 | 69.2 ± 2.6 | 37.6 ± 0.7 |
+| c1 | GATv2 | 41.3 ± 0.2 | 55.6 ± 5.0 | 33.0 ± 1.6 |
+| c1 | Transformer | 40.6 ± 0.5 | 60.1 ± 3.0 | 30.7 ± 0.2 |
+| c1 | PNA | 49.8 ± 0.8 | 75.9 ± 2.5 | 37.1 ± 1.3 |
+| c2 | GIN | 60.7 ± 0.3 | 83.3 ± 3.2 | 47.8 ± 1.0 |
+| c2 | GATv2 | 49.6 ± 0.8 | 70.0 ± 3.9 | 38.4 ± 1.1 |
+| c2 | Transformer | 61.6 ± 0.3 | 82.5 ± 2.4 | 49.1 ± 1.0 |
+| c2 | PNA | 63.5 ± 0.4 | 86.6 ± 1.5 | 50.2 ± 0.8 |
+| c3 | GIN | 53.4 ± 0.5 | 79.2 ± 2.9 | 40.3 ± 0.4 |
+| c3 | GATv2 | 48.0 ± 0.5 | 60.4 ± 3.1 | 39.9 ± 0.7 |
+| c3 | Transformer | 48.3 ± 0.3 | 63.7 ± 2.9 | 38.9 ± 0.9 |
+| c3 | PNA | 54.4 ± 1.1 | 81.9 ± 2.1 | 40.8 ± 1.5 |
+| c4 | GIN | 62.6 ± 0.5 | 86.9 ± 1.1 | 48.9 ± 0.9 |
+| c4 | GATv2 | 54.9 ± 0.5 | 77.1 ± 2.8 | 42.7 ± 1.1 |
+| c4 | Transformer | 62.4 ± 0.8 | 87.4 ± 2.5 | 48.5 ± 0.9 |
+| c4 | PNA | 64.2 ± 0.1 | 89.1 ± 0.4 | 50.2 ± 0.1 |
+| c5 | GIN | 61.3 ± 0.2 | 83.9 ± 1.6 | 48.3 ± 0.7 |
+| c5 | GATv2 | 53.3 ± 0.6 | 75.1 ± 4.4 | 41.4 ± 1.7 |
+| c5 | Transformer | 61.1 ± 0.7 | 83.2 ± 3.5 | 48.3 ± 0.7 |
+| c5 | PNA | 63.8 ± 0.4 | 89.7 ± 1.5 | 49.5 ± 0.3 |
+| c6 | GIN | 54.4 ± 0.7 | 75.3 ± 3.7 | 42.6 ± 1.2 |
+| c6 | GATv2 | 41.3 ± 0.5 | 54.9 ± 3.5 | 33.2 ± 1.3 |
+| c6 | Transformer | 56.7 ± 0.5 | 78.0 ± 1.8 | 44.6 ± 0.8 |
+| c6 | PNA | 60.7 ± 0.7 | 81.0 ± 2.4 | 48.6 ± 1.2 |
+| c7 | GIN | 31.9 ± 0.6 | 43.6 ± 6.5 | 25.4 ± 1.5 |
+| c7 | GATv2 | 24.8 ± 1.1 | 33.0 ± 5.1 | 20.1 ± 0.8 |
+| c7 | Transformer | 25.9 ± 0.7 | 35.5 ± 5.6 | 20.7 ± 1.8 |
+| c7 | PNA | 35.8 ± 1.0 | 50.4 ± 4.6 | 27.8 ± 0.6 |
+
+Random split of the laundering attempts (as section 13):
+
+| Config | Operator | F1 | Precision | Recall |
+|---|---|---|---|---|
+| c1 | GIN | 46.6 ± 0.5 | 62.2 ± 3.5 | 37.3 ± 0.8 |
+| c1 | GATv2 | 40.4 ± 0.6 | 55.5 ± 4.1 | 31.8 ± 0.6 |
+| c1 | Transformer | 39.8 ± 0.2 | 57.7 ± 2.1 | 30.4 ± 0.5 |
+| c1 | PNA | 50.1 ± 1.5 | 71.7 ± 5.2 | 38.6 ± 1.8 |
+| c2 | GIN | 59.8 ± 0.8 | 84.8 ± 2.1 | 46.2 ± 1.3 |
+| c2 | GATv2 | 47.9 ± 1.0 | 62.6 ± 4.9 | 39.0 ± 1.6 |
+| c2 | Transformer | 61.8 ± 0.3 | 81.9 ± 2.3 | 49.6 ± 0.8 |
+| c2 | PNA | 64.5 ± 0.5 | 83.8 ± 2.7 | 52.4 ± 0.7 |
+| c3 | GIN | 52.4 ± 0.4 | 76.2 ± 1.9 | 39.9 ± 0.6 |
+| c3 | GATv2 | 48.2 ± 0.6 | 64.8 ± 2.4 | 38.5 ± 0.8 |
+| c3 | Transformer | 47.9 ± 0.3 | 59.5 ± 1.3 | 40.1 ± 0.5 |
+| c3 | PNA | 54.1 ± 1.4 | 74.8 ± 2.2 | 42.3 ± 1.3 |
+| c4 | GIN | 61.4 ± 0.4 | 84.8 ± 2.9 | 48.2 ± 1.1 |
+| c4 | GATv2 | 54.9 ± 0.8 | 74.9 ± 1.9 | 43.4 ± 1.6 |
+| c4 | Transformer | 63.6 ± 0.7 | 86.6 ± 3.4 | 50.3 ± 0.9 |
+| c4 | PNA | 64.3 ± 0.5 | 86.3 ± 2.9 | 51.3 ± 0.6 |
+| c5 | GIN | 60.7 ± 0.6 | 85.1 ± 2.4 | 47.2 ± 0.4 |
+| c5 | GATv2 | 52.8 ± 0.5 | 70.8 ± 3.3 | 42.2 ± 1.0 |
+| c5 | Transformer | 62.4 ± 0.5 | 84.1 ± 2.1 | 49.6 ± 0.9 |
+| c5 | PNA | 64.7 ± 0.4 | 86.2 ± 1.1 | 51.8 ± 0.3 |
+| c6 | GIN | 55.7 ± 0.6 | 77.8 ± 2.8 | 43.4 ± 1.5 |
+| c6 | GATv2 | 43.7 ± 1.1 | 52.7 ± 5.4 | 37.5 ± 1.7 |
+| c6 | Transformer | 58.1 ± 0.5 | 77.9 ± 3.5 | 46.3 ± 0.8 |
+| c6 | PNA | 62.9 ± 0.3 | 81.7 ± 1.8 | 51.1 ± 0.4 |
+| c7 | GIN | 31.6 ± 0.2 | 41.3 ± 3.7 | 25.8 ± 1.8 |
+| c7 | GATv2 | 27.4 ± 0.8 | 32.1 ± 3.4 | 24.2 ± 1.3 |
+| c7 | Transformer | 28.6 ± 0.5 | 34.0 ± 2.2 | 24.7 ± 0.6 |
+| c7 | PNA | 37.9 ± 0.9 | 52.4 ± 4.8 | 29.9 ± 2.6 |
+
+Split by community (as section 15):
+
+| Config | Operator | F1 | Precision | Recall |
+|---|---|---|---|---|
+| c1 | GIN | 44.7 ± 0.6 | 66.5 ± 2.9 | 33.7 ± 0.5 |
+| c1 | GATv2 | 41.7 ± 0.4 | 61.7 ± 3.1 | 31.5 ± 0.7 |
+| c1 | Transformer | 40.9 ± 0.6 | 60.3 ± 3.5 | 31.1 ± 1.5 |
+| c1 | PNA | 48.7 ± 1.1 | 71.6 ± 6.0 | 37.0 ± 1.1 |
+| c2 | GIN | 54.5 ± 0.4 | 75.9 ± 2.2 | 42.5 ± 0.9 |
+| c2 | GATv2 | 45.7 ± 0.6 | 69.1 ± 5.4 | 34.3 ± 1.8 |
+| c2 | Transformer | 56.1 ± 0.9 | 76.2 ± 2.2 | 44.4 ± 1.0 |
+| c2 | PNA | 59.2 ± 0.7 | 79.7 ± 2.9 | 47.1 ± 0.5 |
+| c3 | GIN | 47.9 ± 0.7 | 70.3 ± 5.4 | 36.4 ± 1.1 |
+| c3 | GATv2 | 44.3 ± 1.1 | 58.4 ± 3.4 | 35.8 ± 0.6 |
+| c3 | Transformer | 43.4 ± 0.5 | 55.5 ± 2.9 | 35.8 ± 1.3 |
+| c3 | PNA | 50.9 ± 0.9 | 74.1 ± 4.8 | 38.9 ± 1.6 |
+| c4 | GIN | 55.9 ± 0.8 | 79.8 ± 4.9 | 43.1 ± 0.8 |
+| c4 | GATv2 | 49.4 ± 0.7 | 70.1 ± 4.0 | 38.2 ± 0.9 |
+| c4 | Transformer | 57.3 ± 0.9 | 79.3 ± 4.5 | 44.9 ± 0.5 |
+| c4 | PNA | 58.8 ± 0.3 | 82.2 ± 2.8 | 45.7 ± 1.0 |
+| c5 | GIN | 54.3 ± 0.5 | 73.6 ± 2.9 | 43.0 ± 0.8 |
+| c5 | GATv2 | 48.6 ± 0.9 | 72.0 ± 2.3 | 36.7 ± 0.7 |
+| c5 | Transformer | 56.9 ± 0.4 | 80.2 ± 2.1 | 44.1 ± 0.2 |
+| c5 | PNA | 59.6 ± 0.2 | 84.8 ± 1.9 | 46.0 ± 0.7 |
+| c6 | GIN | 47.2 ± 0.8 | 63.0 ± 3.7 | 37.8 ± 0.5 |
+| c6 | GATv2 | 35.5 ± 0.5 | 46.4 ± 2.6 | 28.8 ± 0.7 |
+| c6 | Transformer | 51.1 ± 0.9 | 72.6 ± 3.2 | 39.5 ± 0.8 |
+| c6 | PNA | 57.8 ± 0.3 | 81.2 ± 3.0 | 44.9 ± 0.7 |
+| c7 | GIN | 26.3 ± 0.4 | 39.4 ± 4.6 | 19.9 ± 1.2 |
+| c7 | GATv2 | 19.0 ± 0.4 | 19.4 ± 1.7 | 18.8 ± 1.4 |
+| c7 | Transformer | 20.2 ± 0.8 | 20.1 ± 1.6 | 20.4 ± 1.0 |
+| c7 | PNA | 32.6 ± 0.8 | 43.1 ± 2.8 | 26.3 ± 1.8 |
+
+## 19. Elliptic++ with five seeds
+
+`outputs/five_seeds/elliptic/train/<model>/<run>/seed-<42..46>/`, `outputs/five_seeds/elliptic/rescore/`. The grid of
+section 8 with seeds 42 to 46, and the same experiments as on HI-Small: 700 training runs. The inductive, transductive
+and later-steps grids ran on Leonardo (420), the random and the community split on Kaggle (280). Fixed architecture,
+32-bit. The later steps are time steps 43-49, neighbours only, never scored. There is no split by laundering attempt:
+the files name no attempts. A score is per transaction (section 8). Mean ± standard deviation over the seeds; "(4/5)"
+as in section 18.
+
+### Test PR-AUC
+
+Inductive:
+
+| Config | Message passing | Classifier | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|---|---|
+| c1 | none | base | 76.6 ± 4.3 | 70.0 ± 3.3 | 57.7 ± 4.9 | 72.9 ± 4.2 |
+| c2 | base | base | 83.8 ± 0.7 | 71.3 ± 5.0 | 79.6 ± 0.6 | 86.6 ± 0.9 |
+| c3 | none | base + GFP | 84.6 ± 0.0 | 83.1 ± 0.3 | 83.8 ± 0.3 | 82.6 ± 0.6 |
+| c4 | base + GFP | base + GFP | 85.6 ± 0.2 | 83.2 ± 0.1 | 78.7 ± 2.2 | 83.8 ± 0.8 |
+| c5 | base | base + GFP | 85.2 ± 0.6 | 83.4 ± 0.2 | 84.9 ± 0.9 | 85.7 ± 0.8 |
+| c6 | base | GFP | 85.6 ± 0.8 | 81.1 ± 0.3 | 84.7 ± 1.1 | 86.3 ± 0.8 |
+| c7 | none | GFP | 82.9 ± 0.8 | 81.0 ± 0.1 | 82.4 ± 0.2 | 80.5 ± 0.5 |
+
+Transductive:
+
+| Config | Message passing | Classifier | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|---|---|
+| c1 | none | base | 79.0 ± 1.6 | 72.6 ± 1.6 | 58.2 ± 2.9 | 67.5 ± 2.4 |
+| c2 | base | base | 86.2 ± 0.4 | 73.7 ± 0.7 | 80.6 ± 0.7 | 85.7 ± 0.7 |
+| c3 | none | base + GFP | 84.6 ± 0.3 | 83.2 ± 0.2 | 83.7 ± 0.2 | 65.7 ± 5.5 |
+| c4 | base + GFP | base + GFP | 85.9 ± 0.1 | 83.3 ± 0.2 | 76.6 ± 1.9 | 84.6 ± 0.9 |
+| c5 | base | base + GFP | 86.1 ± 0.9 | 83.3 ± 0.3 | 85.1 ± 0.5 | 86.3 ± 0.5 |
+| c6 | base | GFP | 86.9 ± 0.3 | 81.0 ± 0.1 | 85.2 ± 0.8 | 86.3 ± 0.9 |
+| c7 | none | GFP | 83.3 ± 0.2 | 81.0 ± 0.2 | 82.4 ± 0.3 | 72.9 ± 4.7 |
+
+Transductive with the later steps:
+
+| Config | Message passing | Classifier | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|---|---|
+| c1 | none | base | 79.7 ± 1.4 | 72.9 ± 1.1 | 58.1 ± 2.4 | 73.8 ± 2.0 |
+| c2 | base | base | 86.5 ± 0.1 | 71.6 ± 4.1 | 81.0 ± 0.7 | 86.1 ± 1.1 |
+| c3 | none | base + GFP | 85.9 ± 0.1 | 83.2 ± 0.1 | 84.0 ± 0.2 | 76.5 ± 3.1 |
+| c4 | base + GFP | base + GFP | 86.5 ± 0.4 | 83.2 ± 0.2 | 77.2 ± 1.3 | 84.0 ± 0.4 |
+| c5 | base | base + GFP | 86.5 ± 0.6 | 83.4 ± 0.3 | 85.6 ± 0.3 | 86.0 ± 0.5 |
+| c6 | base | GFP | 87.0 ± 0.0 | 81.1 ± 0.2 | 84.0 ± 2.1 | 86.0 ± 0.8 |
+| c7 | none | GFP | 85.2 ± 0.1 | 81.2 ± 0.3 | 82.4 ± 0.2 | 70.7 ± 7.7 |
+
+Random split of the transactions, with the later steps:
+
+| Config | Message passing | Classifier | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|---|---|
+| c1 | none | base | 86.3 ± 0.3 | 72.8 ± 0.1 | 68.1 ± 1.8 | 87.1 ± 0.4 |
+| c2 | base | base | 93.3 ± 0.2 | 71.7 ± 1.7 | 92.5 ± 0.1 | 94.3 ± 0.3 |
+| c3 | none | base + GFP | 91.8 ± 0.1 | 90.3 ± 0.2 | 90.6 ± 0.3 | 91.2 ± 0.2 |
+| c4 | base + GFP | base + GFP | 92.2 ± 0.2 | 90.3 ± 0.3 | 93.7 ± 0.4 | 94.2 ± 0.2 |
+| c5 | base | base + GFP | 93.9 ± 0.1 | 90.1 ± 0.2 | 94.1 ± 0.1 | 94.6 ± 0.1 |
+| c6 | base | GFP | 93.6 ± 0.3 | 87.8 ± 0.2 | 93.9 ± 0.1 | 94.7 ± 0.1 |
+| c7 | none | GFP | 90.5 ± 0.2 | 87.8 ± 0.3 | 88.4 ± 0.2 | 89.4 ± 0.3 |
+
+Split by community, with the later steps:
+
+| Config | Message passing | Classifier | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|---|---|
+| c1 | none | base | 71.8 ± 2.0 | 71.8 ± 1.2 | 59.4 ± 4.6 | 72.8 ± 1.5 |
+| c2 | base | base | 88.9 ± 0.5 | 69.5 ± 4.6 | 88.1 ± 0.2 | 89.8 ± 0.9 |
+| c3 | none | base + GFP | 83.9 ± 1.1 | 83.4 ± 0.1 | 83.0 ± 0.4 | 84.7 ± 1.1 |
+| c4 | base + GFP | base + GFP | 82.1 ± 1.3 | 83.1 ± 0.3 | 88.8 ± 0.5 | 89.8 ± 0.5 |
+| c5 | base | base + GFP | 89.5 ± 0.5 | 83.1 ± 0.3 | 90.0 ± 0.2 | 89.5 ± 1.2 |
+| c6 | base | GFP | 89.5 ± 0.6 | 76.8 ± 0.7 | 89.9 ± 0.3 | 90.1 ± 0.2 |
+| c7 | none | GFP | 81.9 ± 0.6 | 76.3 ± 0.7 | 78.0 ± 0.6 | 81.8 ± 1.7 |
+
+- Inductive, best configuration of each operator: PNA c2 86.6, GIN c4 and c6 85.6, Transformer c5 84.9, GATv2 c5 83.4.
+  LightGBM on the baseline + GFP columns has 82.7 (one run, section 8).
+- The seeds differ most on c1 (up to 4.9 points), for GATv2 on c2 (up to 5.0) and for PNA on c3 and c7 in the
+  transductive settings (up to 7.7).
+
+### The settings
+
+Mean change over c1 to c7, test PR-AUC. The first two rows score the same test transactions. The random and the community
+split have other test sets (11.1% and 8.7% illicit, against 9.3%), so their rows are not like for like.
+
+| Change | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|
+| Transductive against inductive | +1.1 | +0.7 | +0.0 | −4.2 |
+| + later steps against transductive | +0.8 | −0.2 | +0.1 | +2.0 |
+| Random transactions against later steps | +6.3 | +4.9 | +9.9 | +11.8 |
+| Communities against later steps | −1.4 | −1.8 | +3.6 | +5.0 |
+
+Transductive against inductive, per configuration:
+
+| Config | Message passing | Classifier | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|---|---|
+| c1 | none | base | +2.4 (2/5) | +2.7 (4/5) | +0.6 (3/5) | −5.4 (1/5) |
+| c2 | base | base | +2.3 (5/5) | +2.4 (3/5) | +1.0 (4/5) | −0.9 (1/5) |
+| c3 | none | base + GFP | −0.0 (3/5) | +0.1 (3/5) | −0.1 (1/5) | −16.8 (0/5) |
+| c4 | base + GFP | base + GFP | +0.4 (5/5) | +0.0 (3/5) | −2.1 (2/5) | +0.8 (4/5) |
+| c5 | base | base + GFP | +0.8 (3/5) | −0.1 (1/5) | +0.3 (4/5) | +0.5 (3/5) |
+| c6 | base | GFP | +1.3 (5/5) | −0.1 (1/5) | +0.4 (4/5) | −0.0 (2/5) |
+| c7 | none | GFP | +0.4 (3/5) | +0.0 (4/5) | +0.0 (3/5) | −7.6 (0/5) |
+
+- The transductive setting changes little, apart from PNA on c1, c3 and c7, where the messages carry no edge features:
+  it scores 5 to 17 points lower. We have not found the reason.
+- With the later steps, PNA gets that loss back on c1 and most of it on c3, but not on c7. Elsewhere they change little.
+- On average the random split scores highest for every operator. The community split raises the Transformer and PNA and
+  lowers GIN and GATv2.
+  On HI-Small the community split lowers every operator (section 18).
+
+### What the GFP features add
+
+c4 against c2 (GFP in message passing and at the classifier):
+
+| Setting | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|
+| Inductive | +1.7 (5/5) | +11.9 (5/5) | −0.9 (2/5) | −2.9 (0/5) |
+| Transductive | −0.2 (1/5) | +9.6 (5/5) | −3.9 (0/5) | −1.2 (1/5) |
+| + later steps | +0.1 (3/5) | +11.6 (5/5) | −3.7 (0/5) | −2.1 (0/5) |
+| Random transactions | −1.1 (0/5) | +18.5 (5/5) | +1.2 (5/5) | −0.1 (2/5) |
+| Communities | −6.8 (0/5) | +13.5 (5/5) | +0.7 (5/5) | −0.0 (3/5) |
+
+c5 against c2 (GFP at the classifier only):
+
+| Setting | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|
+| Inductive | +1.4 (5/5) | +12.1 (5/5) | +5.3 (5/5) | −0.9 (1/5) |
+| Transductive | −0.1 (3/5) | +9.7 (5/5) | +4.5 (5/5) | +0.5 (3/5) |
+| + later steps | −0.0 (3/5) | +11.8 (5/5) | +4.6 (5/5) | −0.1 (2/5) |
+| Random transactions | +0.6 (5/5) | +18.4 (5/5) | +1.7 (5/5) | +0.3 (4/5) |
+| Communities | +0.6 (4/5) | +13.5 (5/5) | +1.8 (5/5) | −0.3 (2/5) |
+
+c3 against c1 (GFP at the classifier, no edge features in message passing):
+
+| Setting | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|
+| Inductive | +8.0 (5/5) | +13.2 (5/5) | +26.1 (5/5) | +9.7 (5/5) |
+| Transductive | +5.6 (5/5) | +10.6 (5/5) | +25.5 (5/5) | −1.7 (2/5) |
+| + later steps | +6.2 (5/5) | +10.3 (5/5) | +25.9 (5/5) | +2.7 (4/5) |
+| Random transactions | +5.5 (5/5) | +17.4 (5/5) | +22.5 (5/5) | +4.1 (5/5) |
+| Communities | +12.2 (5/5) | +11.6 (5/5) | +23.6 (5/5) | +11.9 (5/5) |
+
+- When the messages carry no edge features, GFP at the classifier helps every operator, apart from PNA in the
+  transductive setting.
+- When the messages carry the baseline columns, GFP still helps GATv2 in every setting and the Transformer at the
+  classifier (c5). For GIN and PNA it changes at most 1.4 points at the classifier.
+- GFP inside message passing (c4) does not help GIN and PNA in most settings, and lowers the Transformer in the
+  two transductive settings with the temporal split.
+
+### GATv2 cannot use the graph on Elliptic++
+
+Every wallet has the same single input value (`prepare_data.py` gives the wallets one constant column). In GATv2 the edge features
+only set the attention weights, and the weights of a wallet sum to 1. An average of identical vectors is the same vector,
+whatever the edges are. So GATv2 scores a transaction from its own columns alone, like a classifier without a graph.
+Checked on `test_graph.pt` (697,242 equal rows) and on a small random graph: other edges change the output of the
+Transformer layer (it adds the edge features to the message) but not that of the GATv2 layer. This is why c3, c4 and c5
+of GATv2 are level in every setting, and why the later steps do not change its scores. On HI-Small the accounts have
+different types, so this does not apply there.
+
+### Later steps in the test graph
+
+The trained inductive models score the test set again with time steps 43-49 as neighbours (140 runs on Kaggle). Test
+PR-AUC; in brackets the mean change against without, and in how many seeds it is above zero:
+
+| Config | Message passing | Classifier | GIN | GATv2 | Transformer | PNA |
+|---|---|---|---|---|---|---|
+| c1 | none | base | 76.8 ± 4.4 (+0.2, 4/5) | 70.0 ± 3.3 (+0.0, 0/5) | 57.8 ± 4.9 (+0.1, 5/5) | 71.5 ± 4.0 (−1.0, 0/5) |
+| c2 | base | base | 84.0 ± 0.5 (+0.2, 4/5) | 71.3 ± 5.0 (−0.0, 0/5) | 79.4 ± 0.7 (−0.1, 1/5) | 86.1 ± 0.9 (−0.5, 0/5) |
+| c3 | none | base + GFP | 85.9 ± 0.1 (+1.3, 5/5) | 83.1 ± 0.3 (+0.0, 0/5) | 83.9 ± 0.3 (+0.1, 5/5) | 82.5 ± 0.5 (−0.1, 2/5) |
+| c4 | base + GFP | base + GFP | 86.3 ± 0.2 (+0.8, 5/5) | 83.2 ± 0.1 (+0.0, 0/5) | 79.3 ± 2.1 (+0.6, 5/5) | 83.1 ± 1.6 (+1.3, 4/5) |
+| c5 | base | base + GFP | 85.4 ± 0.6 (+0.1, 4/5) | 83.4 ± 0.2 (+0.0, 0/5) | 85.0 ± 0.7 (+0.1, 2/5) | 85.2 ± 0.7 (−0.6, 0/5) |
+| c6 | base | GFP | 85.7 ± 0.8 (+0.1, 4/5) | 81.1 ± 0.3 (−0.0, 0/5) | 84.7 ± 0.9 (+0.0, 2/5) | 85.9 ± 0.7 (−0.4, 0/5) |
+| c7 | none | GFP | 84.6 ± 0.7 (+1.7, 5/5) | 81.0 ± 0.1 (+0.0, 0/5) | 82.5 ± 0.2 (+0.1, 5/5) | 80.9 ± 0.2 (+0.5, 5/5) |
+
+- The change is small: GIN +0.6 on average, the Transformer +0.1, PNA −0.1, GATv2 none.
+- PNA scores depend on the neighbours that are sampled. PNA c4 seed 45 was saved with 84.7 and scored 75.1 when repeated
+  with another sample: 130 licit transactions sent by one wallet moved to the top of the ranking together. PNA c1 moved by
+  up to 1.7 points. Every other model repeats within 0.6 points. The +1.3 of PNA c4 comes from this one seed.
+
+### F1, precision and recall
+
+The threshold is chosen on validation, per run.
+
+Inductive:
+
+| Config | Operator | F1 | Precision | Recall |
+|---|---|---|---|---|
+| c1 | GIN | 62.8 ± 12.3 | 58.8 ± 21.3 | 74.2 ± 7.9 |
+| c1 | GATv2 | 70.8 ± 2.7 | 77.0 ± 7.9 | 65.8 ± 1.1 |
+| c1 | Transformer | 58.8 ± 5.2 | 49.1 ± 7.9 | 74.3 ± 0.6 |
+| c1 | PNA | 65.6 ± 4.1 | 61.4 ± 6.7 | 70.9 ± 2.9 |
+| c2 | GIN | 75.6 ± 1.5 | 73.3 ± 3.1 | 78.0 ± 1.1 |
+| c2 | GATv2 | 72.0 ± 4.4 | 81.0 ± 11.4 | 65.4 ± 1.3 |
+| c2 | Transformer | 70.8 ± 1.5 | 68.4 ± 4.2 | 73.7 ± 2.1 |
+| c2 | PNA | 80.6 ± 2.2 | 80.7 ± 4.3 | 80.6 ± 0.9 |
+| c3 | GIN | 78.4 ± 0.6 | 77.5 ± 1.7 | 79.4 ± 0.6 |
+| c3 | GATv2 | 76.8 ± 0.5 | 75.8 ± 1.7 | 77.8 ± 0.9 |
+| c3 | Transformer | 78.3 ± 1.1 | 79.3 ± 3.2 | 77.5 ± 1.3 |
+| c3 | PNA | 68.7 ± 10.7 | 63.2 ± 19.0 | 79.8 ± 4.9 |
+| c4 | GIN | 78.2 ± 0.8 | 76.4 ± 2.0 | 80.1 ± 0.6 |
+| c4 | GATv2 | 77.0 ± 0.4 | 75.9 ± 0.9 | 78.2 ± 0.4 |
+| c4 | Transformer | 66.0 ± 9.1 | 59.8 ± 16.3 | 77.1 ± 4.4 |
+| c4 | PNA | 71.2 ± 7.5 | 65.2 ± 14.8 | 81.1 ± 3.5 |
+| c5 | GIN | 77.6 ± 2.3 | 75.7 ± 5.1 | 79.7 ± 0.9 |
+| c5 | GATv2 | 77.3 ± 0.7 | 76.3 ± 2.1 | 78.3 ± 1.1 |
+| c5 | Transformer | 73.2 ± 6.1 | 67.7 ± 11.2 | 81.0 ± 3.2 |
+| c5 | PNA | 79.9 ± 1.9 | 80.7 ± 4.3 | 79.2 ± 2.0 |
+| c6 | GIN | 79.4 ± 1.3 | 79.3 ± 3.5 | 79.6 ± 1.7 |
+| c6 | GATv2 | 75.6 ± 0.8 | 77.3 ± 3.2 | 74.2 ± 2.0 |
+| c6 | Transformer | 70.2 ± 1.9 | 61.4 ± 3.6 | 82.0 ± 1.7 |
+| c6 | PNA | 81.7 ± 1.4 | 84.3 ± 1.9 | 79.3 ± 1.5 |
+| c7 | GIN | 79.3 ± 1.9 | 81.6 ± 4.3 | 77.2 ± 2.3 |
+| c7 | GATv2 | 75.6 ± 0.3 | 79.0 ± 2.5 | 72.7 ± 2.0 |
+| c7 | Transformer | 77.6 ± 0.4 | 80.1 ± 1.7 | 75.4 ± 0.8 |
+| c7 | PNA | 76.8 ± 0.6 | 80.7 ± 8.3 | 74.0 ± 5.3 |
+
+Transductive:
+
+| Config | Operator | F1 | Precision | Recall |
+|---|---|---|---|---|
+| c1 | GIN | 69.3 ± 4.8 | 67.9 ± 11.9 | 72.5 ± 5.4 |
+| c1 | GATv2 | 73.1 ± 1.0 | 83.7 ± 3.4 | 64.9 ± 0.5 |
+| c1 | Transformer | 57.1 ± 3.4 | 47.4 ± 3.9 | 72.0 ± 2.6 |
+| c1 | PNA | 68.8 ± 3.2 | 67.4 ± 7.2 | 70.9 ± 2.8 |
+| c2 | GIN | 79.0 ± 1.2 | 79.8 ± 3.6 | 78.3 ± 1.8 |
+| c2 | GATv2 | 73.9 ± 0.9 | 85.9 ± 3.0 | 64.8 ± 0.5 |
+| c2 | Transformer | 74.9 ± 1.0 | 79.5 ± 3.4 | 70.9 ± 1.7 |
+| c2 | PNA | 81.9 ± 0.6 | 87.8 ± 1.0 | 76.8 ± 1.5 |
+| c3 | GIN | 78.4 ± 0.7 | 77.1 ± 2.0 | 79.7 ± 0.6 |
+| c3 | GATv2 | 76.6 ± 0.5 | 75.0 ± 1.6 | 78.3 ± 0.7 |
+| c3 | Transformer | 77.7 ± 0.7 | 77.4 ± 2.0 | 78.1 ± 0.7 |
+| c3 | PNA | 66.6 ± 6.1 | 59.2 ± 9.4 | 77.1 ± 1.8 |
+| c4 | GIN | 79.8 ± 0.8 | 81.3 ± 4.3 | 78.5 ± 2.4 |
+| c4 | GATv2 | 76.8 ± 1.2 | 75.6 ± 3.2 | 78.2 ± 1.1 |
+| c4 | Transformer | 72.9 ± 3.3 | 78.2 ± 8.0 | 68.9 ± 4.5 |
+| c4 | PNA | 79.6 ± 1.0 | 80.8 ± 1.9 | 78.5 ± 1.1 |
+| c5 | GIN | 78.2 ± 1.8 | 75.4 ± 3.5 | 81.4 ± 0.8 |
+| c5 | GATv2 | 77.3 ± 0.6 | 76.6 ± 1.6 | 78.0 ± 1.1 |
+| c5 | Transformer | 79.6 ± 1.4 | 83.9 ± 5.2 | 75.9 ± 2.0 |
+| c5 | PNA | 82.4 ± 1.2 | 87.8 ± 2.4 | 77.7 ± 1.1 |
+| c6 | GIN | 81.2 ± 0.5 | 82.9 ± 3.0 | 79.6 ± 2.0 |
+| c6 | GATv2 | 75.6 ± 0.7 | 78.5 ± 3.8 | 73.2 ± 2.2 |
+| c6 | Transformer | 78.5 ± 1.7 | 79.5 ± 5.6 | 77.7 ± 2.3 |
+| c6 | PNA | 82.1 ± 1.0 | 86.5 ± 2.1 | 78.1 ± 1.4 |
+| c7 | GIN | 80.5 ± 1.5 | 82.7 ± 4.5 | 78.5 ± 1.2 |
+| c7 | GATv2 | 75.7 ± 0.7 | 78.3 ± 3.8 | 73.4 ± 2.3 |
+| c7 | Transformer | 77.1 ± 0.8 | 78.1 ± 2.5 | 76.1 ± 1.6 |
+| c7 | PNA | 68.2 ± 8.7 | 63.6 ± 14.0 | 76.0 ± 3.1 |
+
+Transductive with the later steps:
+
+| Config | Operator | F1 | Precision | Recall |
+|---|---|---|---|---|
+| c1 | GIN | 63.2 ± 12.1 | 56.8 ± 19.9 | 78.0 ± 7.0 |
+| c1 | GATv2 | 73.3 ± 0.8 | 84.3 ± 2.6 | 64.9 ± 0.3 |
+| c1 | Transformer | 57.3 ± 4.1 | 47.9 ± 5.9 | 72.0 ± 2.8 |
+| c1 | PNA | 69.6 ± 2.3 | 67.4 ± 5.1 | 72.2 ± 1.3 |
+| c2 | GIN | 79.2 ± 3.2 | 79.3 ± 7.7 | 79.7 ± 2.3 |
+| c2 | GATv2 | 72.5 ± 3.1 | 81.4 ± 10.8 | 66.2 ± 3.5 |
+| c2 | Transformer | 74.0 ± 1.5 | 75.9 ± 5.3 | 72.5 ± 2.4 |
+| c2 | PNA | 81.9 ± 1.9 | 85.0 ± 3.0 | 79.0 ± 1.8 |
+| c3 | GIN | 79.1 ± 0.4 | 77.6 ± 1.3 | 80.6 ± 0.6 |
+| c3 | GATv2 | 77.0 ± 0.3 | 75.9 ± 0.5 | 78.2 ± 0.2 |
+| c3 | Transformer | 78.0 ± 1.0 | 77.8 ± 2.8 | 78.2 ± 0.9 |
+| c3 | PNA | 72.5 ± 2.3 | 68.7 ± 5.7 | 77.1 ± 3.5 |
+| c4 | GIN | 80.2 ± 1.0 | 81.2 ± 2.0 | 79.2 ± 0.9 |
+| c4 | GATv2 | 77.0 ± 0.7 | 76.6 ± 1.6 | 77.5 ± 0.6 |
+| c4 | Transformer | 72.8 ± 2.4 | 76.7 ± 7.0 | 69.6 ± 2.0 |
+| c4 | PNA | 79.7 ± 1.7 | 81.2 ± 4.3 | 78.3 ± 1.2 |
+| c5 | GIN | 78.5 ± 1.3 | 75.3 ± 3.5 | 82.1 ± 1.5 |
+| c5 | GATv2 | 77.4 ± 0.4 | 76.8 ± 0.8 | 77.9 ± 0.5 |
+| c5 | Transformer | 80.2 ± 1.3 | 84.3 ± 3.5 | 76.5 ± 1.0 |
+| c5 | PNA | 82.5 ± 1.1 | 87.9 ± 1.7 | 77.7 ± 1.0 |
+| c6 | GIN | 80.3 ± 0.4 | 79.3 ± 1.1 | 81.3 ± 0.7 |
+| c6 | GATv2 | 75.5 ± 1.1 | 77.0 ± 3.7 | 74.1 ± 1.5 |
+| c6 | Transformer | 76.8 ± 3.6 | 78.4 ± 6.8 | 75.6 ± 2.8 |
+| c6 | PNA | 82.6 ± 0.8 | 87.1 ± 2.2 | 78.5 ± 1.2 |
+| c7 | GIN | 81.6 ± 0.4 | 84.4 ± 1.5 | 79.1 ± 0.8 |
+| c7 | GATv2 | 76.1 ± 0.3 | 78.8 ± 2.0 | 73.6 ± 1.3 |
+| c7 | Transformer | 78.0 ± 0.8 | 81.6 ± 1.4 | 74.7 ± 1.2 |
+| c7 | PNA | 72.6 ± 3.1 | 71.3 ± 7.4 | 74.6 ± 2.5 |
+
+Random split of the transactions, with the later steps:
+
+| Config | Operator | F1 | Precision | Recall |
+|---|---|---|---|---|
+| c1 | GIN | 80.4 ± 0.4 | 87.6 ± 1.6 | 74.3 ± 0.8 |
+| c1 | GATv2 | 71.2 ± 0.5 | 75.3 ± 1.4 | 67.4 ± 0.2 |
+| c1 | Transformer | 62.2 ± 2.8 | 67.5 ± 8.1 | 59.0 ± 8.2 |
+| c1 | PNA | 81.7 ± 0.7 | 92.6 ± 2.2 | 73.1 ± 1.9 |
+| c2 | GIN | 87.0 ± 0.5 | 93.6 ± 2.6 | 81.3 ± 1.7 |
+| c2 | GATv2 | 71.4 ± 1.2 | 76.7 ± 4.3 | 66.9 ± 1.4 |
+| c2 | Transformer | 86.5 ± 0.5 | 93.3 ± 2.4 | 80.8 ± 2.0 |
+| c2 | PNA | 89.3 ± 0.1 | 93.2 ± 1.2 | 85.8 ± 0.9 |
+| c3 | GIN | 85.9 ± 0.3 | 91.2 ± 1.6 | 81.2 ± 0.8 |
+| c3 | GATv2 | 85.0 ± 0.3 | 91.7 ± 1.0 | 79.2 ± 1.1 |
+| c3 | Transformer | 85.4 ± 0.5 | 92.9 ± 2.1 | 79.1 ± 2.1 |
+| c3 | PNA | 85.8 ± 0.2 | 92.2 ± 1.9 | 80.2 ± 1.2 |
+| c4 | GIN | 86.8 ± 0.1 | 93.6 ± 0.5 | 81.0 ± 0.4 |
+| c4 | GATv2 | 84.9 ± 0.4 | 90.3 ± 1.6 | 80.2 ± 0.5 |
+| c4 | Transformer | 88.7 ± 0.5 | 93.1 ± 1.0 | 84.8 ± 0.8 |
+| c4 | PNA | 89.2 ± 0.3 | 93.1 ± 0.7 | 85.6 ± 0.3 |
+| c5 | GIN | 88.1 ± 0.4 | 93.1 ± 1.6 | 83.6 ± 0.9 |
+| c5 | GATv2 | 84.9 ± 0.2 | 91.4 ± 0.5 | 79.3 ± 0.4 |
+| c5 | Transformer | 88.4 ± 0.2 | 93.4 ± 1.5 | 83.9 ± 1.4 |
+| c5 | PNA | 89.6 ± 0.3 | 94.3 ± 1.2 | 85.3 ± 0.6 |
+| c6 | GIN | 87.9 ± 0.4 | 94.2 ± 1.2 | 82.5 ± 1.3 |
+| c6 | GATv2 | 82.4 ± 0.2 | 87.5 ± 2.3 | 77.9 ± 1.8 |
+| c6 | Transformer | 88.1 ± 0.3 | 93.1 ± 1.4 | 83.7 ± 1.3 |
+| c6 | PNA | 89.7 ± 0.2 | 94.2 ± 0.7 | 85.6 ± 0.2 |
+| c7 | GIN | 84.5 ± 0.2 | 90.5 ± 1.6 | 79.3 ± 1.4 |
+| c7 | GATv2 | 82.3 ± 0.4 | 88.2 ± 1.9 | 77.2 ± 2.0 |
+| c7 | Transformer | 83.0 ± 0.3 | 91.7 ± 1.1 | 75.9 ± 1.3 |
+| c7 | PNA | 83.6 ± 0.7 | 92.6 ± 2.8 | 76.3 ± 2.6 |
+
+Split by community, with the later steps:
+
+| Config | Operator | F1 | Precision | Recall |
+|---|---|---|---|---|
+| c1 | GIN | 56.6 ± 1.8 | 45.3 ± 2.6 | 75.6 ± 1.0 |
+| c1 | GATv2 | 70.6 ± 0.7 | 68.6 ± 1.8 | 72.7 ± 0.7 |
+| c1 | Transformer | 52.5 ± 5.9 | 44.8 ± 13.1 | 71.4 ± 14.9 |
+| c1 | PNA | 69.6 ± 1.6 | 68.6 ± 3.3 | 70.6 ± 0.8 |
+| c2 | GIN | 81.2 ± 1.1 | 79.8 ± 2.5 | 82.7 ± 1.0 |
+| c2 | GATv2 | 68.8 ± 2.6 | 64.5 ± 6.1 | 74.2 ± 2.8 |
+| c2 | Transformer | 80.0 ± 1.4 | 77.9 ± 3.9 | 82.3 ± 1.6 |
+| c2 | PNA | 82.8 ± 1.5 | 81.1 ± 2.7 | 84.6 ± 1.3 |
+| c3 | GIN | 75.2 ± 2.2 | 69.5 ± 4.2 | 81.9 ± 0.8 |
+| c3 | GATv2 | 72.8 ± 0.9 | 66.1 ± 1.8 | 80.9 ± 0.5 |
+| c3 | Transformer | 72.8 ± 0.8 | 67.3 ± 1.7 | 79.2 ± 1.2 |
+| c3 | PNA | 76.2 ± 1.7 | 73.0 ± 3.1 | 79.7 ± 1.6 |
+| c4 | GIN | 69.0 ± 3.3 | 61.9 ± 5.3 | 78.1 ± 0.9 |
+| c4 | GATv2 | 71.9 ± 0.8 | 65.2 ± 1.7 | 80.2 ± 0.7 |
+| c4 | Transformer | 80.8 ± 1.9 | 78.6 ± 3.5 | 83.3 ± 1.1 |
+| c4 | PNA | 82.7 ± 2.0 | 81.4 ± 3.9 | 84.2 ± 0.5 |
+| c5 | GIN | 82.1 ± 1.6 | 80.2 ± 3.3 | 84.2 ± 0.5 |
+| c5 | GATv2 | 72.0 ± 0.9 | 65.3 ± 1.6 | 80.3 ± 0.3 |
+| c5 | Transformer | 82.4 ± 0.7 | 79.8 ± 1.2 | 85.2 ± 0.3 |
+| c5 | PNA | 82.3 ± 2.5 | 80.2 ± 4.1 | 84.7 ± 1.2 |
+| c6 | GIN | 82.4 ± 1.2 | 81.3 ± 1.8 | 83.6 ± 0.6 |
+| c6 | GATv2 | 67.1 ± 1.3 | 59.8 ± 2.6 | 76.5 ± 0.8 |
+| c6 | Transformer | 81.9 ± 0.6 | 79.0 ± 1.1 | 85.0 ± 0.6 |
+| c6 | PNA | 84.0 ± 1.1 | 82.8 ± 2.6 | 85.2 ± 0.7 |
+| c7 | GIN | 74.8 ± 0.8 | 71.6 ± 1.8 | 78.4 ± 0.4 |
+| c7 | GATv2 | 66.5 ± 1.6 | 58.8 ± 3.1 | 76.8 ± 1.2 |
+| c7 | Transformer | 68.1 ± 1.3 | 62.7 ± 2.2 | 74.5 ± 0.6 |
+| c7 | PNA | 75.7 ± 1.7 | 73.5 ± 3.2 | 78.2 ± 1.4 |
+
 ## Not in this file
 
-- The GNN search (8 studies) and the final retrain of its winners: not run yet.
+- The GNN search (8 studies per dataset) and the final retrain of its winners: no results yet.
 - Earlier LightGBM and MLP searches made with other methods (`outputs/superseded/`): replaced by section 1.
 - Timing, memory and pilot runs (`outputs/side_tests/`): they measure speed, not model quality.
