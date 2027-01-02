@@ -57,10 +57,12 @@ pipeline code lives here. Kaggle notebooks need a GPU; the others run on a lapto
 |---|---|---|
 | `explanations_runs.ipynb` | Kaggle | runs `mode=explain`: SHAP values for the three LightGBM models, GNNExplainer for the trained PNA and GIN on c2 and c4 in every setting. Nothing is trained |
 | `explanations_results.ipynb` | laptop | every explanation table and picture: which columns drive the LightGBM score, which neighbour transactions matter to the GNNs, first against last transaction of an attempt |
+| `explanations_first_last_runs.ipynb` | Kaggle | GNNExplainer for the first and the last transaction of 13 laundering attempts: PNA c2, four settings, five seeds, two random starts |
+| `explanations_first_last.ipynb` | laptop | for each of the 13 attempts: its graph, the GNNExplainer pictures in every setting and the SHAP waterfalls of LightGBM (section 20) |
 
 ## Other files
 
 | File | What it is |
 |---|---|
-| `explanation_pictures.py` | the GNNExplainer picture, used by `explanations_results` |
+| `explanation_pictures.py` | the GNNExplainer picture, used by `explanations_results` and `explanations_first_last` |
 | `thesis_figures.mplstyle` | the matplotlib style of every thesis figure |

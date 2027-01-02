@@ -4,6 +4,7 @@ Test scores of every finished experiment in this repository; their train and val
 Data: IBM AML HI-Small, split in time 60 / 20 / 20 (sections 1 to 7 and 9 to 11), at random (sections 12 and 13) or
 by community (section 15); Elliptic++ in section 8. Section 17 has LightGBM on all four splits.
 Section 18 repeats the GNN grids of HI-Small with five seeds, section 19 has those of Elliptic++ with five seeds.
+Section 20 explains 13 laundering attempts and shows which laundering no model finds.
 
 How to read the tables:
 - Every score is in percent (61.3 means 0.613), on the test split unless the table says otherwise.
@@ -2303,6 +2304,96 @@ Split by community, with the later steps:
 | c7 | GATv2 | 66.5 ± 1.6 | 58.8 ± 3.1 | 76.8 ± 1.2 |
 | c7 | Transformer | 68.1 ± 1.3 | 62.7 ± 2.2 | 74.5 ± 0.6 |
 | c7 | PNA | 75.7 ± 1.7 | 73.5 ± 3.2 | 78.2 ± 1.4 |
+
+## 20. Explanations of 13 laundering attempts, and what no model finds
+
+### First and last transaction of 13 attempts
+
+`outputs/explanations_first_last/`, `notebooks/explanations_first_last.ipynb` (the pictures), `notebooks/explanations_first_last_runs.ipynb`
+(Kaggle). Chosen attempts of every typology with their first and last transaction in validation or test, to show found and missed
+cases: examples, not a sample. PNA c2 in four settings with GNNExplainer (five models, two random starts each), and LightGBM on the 93
+columns with SHAP (the five models of section 17, trained on train only). Mean score of the five models (0 = licit, 100 =
+laundering); in brackets, how many of the five find the transaction. The last column counts the laundering transactions PNA sees
+around it in the inductive setting. An inductive validation never sees the later days, so its first two columns are equal.
+
+| # | Attempt (transactions) | Transaction | Set | Inductive | Inductive, later days at test | Transductive | + later days | LightGBM | Laundering seen |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | Fan-in (11) | first | validation | 99 (5) | 99 (5) | 99 (5) | 98 (5) | 50 (5) | 4 |
+|  |  | last | test | 100 (5) | 100 (5) | 100 (5) | 100 (5) | 99 (5) | 10 |
+| 2 | Fan-out (6) | first | validation | 97 (5) | 97 (5) | 97 (5) | 97 (5) | 94 (5) | 0 |
+|  |  | last | test | 100 (5) | 100 (5) | 100 (5) | 100 (5) | 80 (5) | 0 |
+| 3 | Scatter-gather (6) | first | validation | 99 (5) | 99 (5) | 99 (5) | 98 (5) | 97 (5) | 0 |
+|  |  | last | test | 100 (5) | 100 (5) | 100 (5) | 100 (5) | 94 (5) | 5 |
+| 4 | Cycle (7) | first | validation | 98 (5) | 98 (5) | 99 (5) | 99 (5) | 83 (5) | 0 |
+|  |  | last | test | 99 (5) | 99 (5) | 97 (5) | 97 (5) | 55 (5) | 2 |
+| 5 | Bipartite (9) | first | test | 99 (5) | 99 (5) | 99 (5) | 99 (5) | 12 (0) | 0 |
+|  |  | last | test | 77 (4) | 77 (4) | 68 (4) | 76 (4) | 4 (0) | 0 |
+| 6 | Gather-scatter (2) | first | test | 95 (5) | 95 (5) | 95 (5) | 96 (5) | 92 (5) | 45 |
+|  |  | last | test | 99 (5) | 99 (5) | 99 (5) | 99 (5) | 22 (1) | 45 |
+| 7 | Bipartite (8) | first | validation | 0 (0) | 0 (0) | 3 (0) | 1 (0) | 0 (0) | 0 |
+|  |  | last | test | 97 (5) | 97 (5) | 98 (5) | 97 (5) | 87 (5) | 1 |
+| 8 | Random (10) | first | validation | 42 (0) | 42 (0) | 44 (0) | 43 (0) | 12 (0) | 0 |
+|  |  | last | test | 100 (5) | 100 (5) | 100 (5) | 100 (5) | 84 (5) | 2 |
+| 9 | Stack (16) | first | validation | 19 (0) | 19 (0) | 18 (0) | 20 (0) | 10 (0) | 0 |
+|  |  | last | test | 100 (5) | 100 (5) | 100 (5) | 100 (5) | 54 (4) | 1 |
+| 10 | Fan-in (2) | first | test | 27 (0) | 27 (0) | 20 (0) | 11 (0) | 8 (0) | 1 |
+|  |  | last | test | 100 (5) | 100 (5) | 100 (5) | 100 (5) | 89 (5) | 1 |
+| 11 | Cycle (5) | first | validation | 93 (5) | 93 (5) | 87 (5) | 90 (5) | 24 (2) | 0 |
+|  |  | last | test | 23 (0) | 23 (0) | 18 (0) | 16 (0) | 1 (0) | 3 |
+| 12 | Cycle (2) | first | test | 49 (1) | 49 (1) | 21 (0) | 25 (0) | 4 (0) | 1 |
+|  |  | last | test | 29 (1) | 29 (1) | 26 (0) | 18 (0) | 67 (5) | 1 |
+| 13 | Gather-scatter (2) | first | test | 41 (1) | 31 (0) | 33 (0) | 40 (1) | 4 (0) | 9 |
+|  |  | last | test | 1 (0) | 1 (0) | 23 (0) | 15 (0) | 48 (5) | 9 |
+
+- Found by at least three of five PNA models: both transactions in 6 attempts, only the last one in 4, only the first one in 1,
+  neither in 2. No setting changes this.
+- Seeing the attempt is neither needed nor enough: 7 of the 10 transactions without any laundering around them score 77 or more, while
+  the last transaction of the cycle of 5 sees three and scores 23.
+- All 26 are ACH payments, and ACH has the largest SHAP value of every one of them. It cannot separate the first from the last one.
+- A single GNNExplainer weight is not reliable: two runs share about 30% of their five strongest neighbours. On average a direct
+  neighbour of the same attempt has the weight 0.51, another direct neighbour 0.43; two steps away there is no difference (0.32, 0.34).
+
+### No model finds laundering that is not ACH
+
+Laundering transactions of validation and test, c2, five seeds. Recall at the threshold of each model, in percent; "highest score" is
+the highest one any of the 20 models gives to a laundering transaction that is not ACH.
+
+| Setting | ACH | GIN | GATv2 | Transformer | PNA | Not ACH | Found by any model | Highest score |
+|---|---|---|---|---|---|---|---|---|
+| Inductive | 1,923 | 46.9 | 42.0 | 53.3 | 58.2 | 302 | 0 | 38 |
+| Transductive | 1,923 | 49.2 | 44.4 | 53.6 | 56.9 | 302 | 0 | 44 |
+| + later days | 1,923 | 51.8 | 45.4 | 56.0 | 57.8 | 302 | 0 | 40 |
+| Random transactions | 1,511 | 56.1 | 44.8 | 58.0 | 59.3 | 298 | 0 | 40 |
+| Random attempts | 1,648 | 56.7 | 47.0 | 59.6 | 63.1 | 299 | 0 | 43 |
+| Communities | 1,455 | 52.4 | 41.9 | 54.6 | 57.1 | 408 | 0 | 63 |
+
+- None of the 120 models finds one of them. LightGBM on all 93 columns (temporal split, five seeds) finds 52% of the ACH ones and none
+  of the other 302; its highest score for them is 3.7.
+- In the temporal split they are 302 of 2,225 laundering transactions (14%), so the recall of these models cannot pass 86%. The GNNs were checked on c2 only.
+- Two reasons are mixed: the payment format (86.6% of all laundering is ACH, 0.02% of the other payments are laundering), and the
+  missing pattern (3,208 of the 3,209 transactions in attempts are ACH, so almost all the others belong to no attempt). These numbers cannot
+  separate them.
+
+### The shape of the attempts in HI-Small
+
+Counted in `HI-Small_Patterns.txt`, attempts of two or more transactions. "Separate parts": the transactions of the attempt do
+not connect all its accounts. "A to B, B to A": two transactions between the same two accounts.
+
+| Typology | Attempts | In separate parts | No shared account at all | A to B, B to A |
+|---|---|---|---|---|
+| Fan-out | 40 | 0 | 0 | 0 |
+| Fan-in | 36 | 0 | 0 | 0 |
+| Gather-scatter | 51 | 0 | 0 | 4 |
+| Scatter-gather | 44 | 0 | 0 | 11 |
+| Cycle | 54 | 0 | 0 | 14 |
+| Random | 28 | 0 | 0 | 0 |
+| Bipartite | 31 | 31 | 31 | 0 |
+| Stack | 43 | 26 | 0 | 12 |
+| All | 327 | 57 | 31 | 41 |
+
+- No two transactions of a bipartite attempt share an account, unlike the figure of Altman et al. Message passing along the attempt
+  cannot connect them. Of the 27 stacks with more than two transactions, 26 are separate short chains.
+- 41 attempts have the same shape under four names, so the typology of a very small attempt says nothing about its shape.
 
 ## Not in this file
 

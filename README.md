@@ -187,6 +187,7 @@ what each one holds and what it is for.
 | `gnn_reverse_ports_ego_runs.ipynb` | one operator (`MODEL`) on c2, six runs: fixed architecture, each adaptation alone, reverse + ports, all three | writes to `outputs/reverse_ports_ego/`; records the GPU memory |
 | `gnn_rescore_runs.ipynb` | `mode=rescore` for the grid: the test rows without and with the later days | also needs `hi-small-later-days` and `hi-small-grid-models` (the `best.pt` and `results.json` of the grid runs) |
 | `explanations_runs.ipynb` | `mode=explain` for LightGBM and the trained PNA and GIN on c2 and c4, every setting (`MODEL`) | also needs `hi-small-later-days`, `hi-small-communities` and a dataset of the trained models (`MODELS`) |
+| `explanations_first_last_runs.ipynb` | GNNExplainer for the first and the last transaction of 13 laundering attempts, PNA c2, four settings, five seeds | also needs `hi-small-later-days`, `hi-small-communities` and the five-seed c2 models |
 | `mlp_runs.ipynb` | the MLP search, then its final | |
 
 The notebooks of runs made without the speed settings pass the old values (`SPEED`), so a rerun repeats them.
@@ -205,13 +206,14 @@ The notebooks of runs made without the speed settings pass the old values (`SPEE
 | `lone_and_chain_scores_elliptic.ipynb` | test scores of lone illicit transactions and of illicit chains, every Elliptic++ GNN run |
 | `first_last_inductive_transductive.ipynb` | test PR-AUC of the first and last transaction of a laundering attempt, inductive and transductive runs on c2 |
 | `explanations_results.ipynb` | every explanation: the SHAP values of the three LightGBM models, the GNNExplainer weights of PNA and GIN in every HI-Small setting, first against last transaction of an attempt |
+| `explanations_first_last.ipynb` | the first and the last transaction of 13 laundering attempts: GNNExplainer for PNA c2 in four settings, SHAP for LightGBM |
 | `later_days_results.ipynb` | the later days. A, inductive: the trained grid scored without and with them. B, transductive: PNA and GIN (c2) trained without and with them, detection per typology |
 | `random_split_results.ipynb` | scores of the random-split grid; scores against the attempt's transactions in training |
 | `recall_at_k_results.ipynb` | test Recall@K (K = 0.1% to 5% of the test rows) of the four operators on c2 and c4 in the seven HI-Small settings, from the saved `predictions.csv` |
 | `community_split.ipynb` | the communities of accounts and the split built from them: sizes, the three splits, transactions between splits, laundering attempts, the four splits side by side, Louvain against Leiden (needs `igraph`, `leidenalg`) |
 
 `thesis_figures.mplstyle` is the matplotlib style of every thesis figure. `explanation_pictures.py` draws the GNNExplainer
-pictures of `explanations_results.ipynb`.
+pictures of `explanations_results.ipynb` and `explanations_first_last.ipynb`.
 
 ## Outputs
 
