@@ -1758,6 +1758,31 @@ of the first / last transactions (142 / 135) with at least one other transaction
 - The PR-AUC of the first transaction rises with this share, that of the last one changes less. This is a likely
   reason for the difference, not a proof. A run with messages in both directions (`reverse_mp`) would test it.
 
+### Recall@1%, c2
+
+The share of the test laundering transactions that are among the 1% of test transactions with the highest scores. The
+training runs did not save it, so the trained c2 models scored the test set again (Kaggle; the score of every
+transaction is in `D:/gnn_for_aml_outputs/five_seeds_c2_predictions/scores.zip`, per-seed values and script next to it).
+Same rule as `test_recall_at_5pct` in `pipeline/metrics.py`, with 1% in place of 5%. Only c2; for c4 it exists with
+seed 42 only. Mean ± standard deviation over the five seeds:
+
+| Setting | GIN | GATv2 | Transformer | PNA | Laundering in test |
+|---|---|---|---|---|---|
+| Inductive | 71.2 ± 2.4 | 67.3 ± 0.5 | 79.3 ± 0.6 | 80.3 ± 0.8 | 1,143 |
+| Inductive, later days at test | 72.7 ± 2.0 | 67.3 ± 0.5 | 80.0 ± 0.3 | 80.8 ± 0.7 | 1,143 |
+| Transductive | 76.4 ± 1.4 | 68.4 ± 0.7 | 80.1 ± 0.2 | 81.2 ± 1.3 | 1,143 |
+| + later days | 77.2 ± 1.6 | 68.1 ± 0.9 | 80.8 ± 0.3 | 81.7 ± 0.4 | 1,143 |
+| Random transactions | 77.9 ± 0.5 | 69.1 ± 0.7 | 79.1 ± 0.5 | 80.8 ± 0.3 | 905 |
+| Random attempts | 79.0 ± 0.5 | 70.5 ± 0.7 | 80.8 ± 0.3 | 82.1 ± 0.5 | 948 |
+| Communities | 74.9 ± 1.0 | 67.6 ± 1.2 | 78.4 ± 0.6 | 80.6 ± 0.7 | 778 |
+
+- The order of the operators is the same in every setting: PNA, Transformer, GIN, GATv2.
+- The first four settings score the same test transactions, the last three each have their own.
+- Check: Recall@5% computed from the same scores agrees with the saved `recall_at_5pct` of the 140 runs (largest
+  difference 0.5 points, 0.02 on average; the scoring run repeats the training run only up to small differences).
+- Some runs have 14 to 29 transactions with exactly the same score at the 1% cut. How such ties are ordered moves a
+  single run by at most 0.3 points.
+
 ### F1, precision and recall
 
 The threshold is chosen on validation, per run.
